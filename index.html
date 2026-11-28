@@ -1,0 +1,2486 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reportabilidad Diaria — Obras Civiles (Modo Oscuro)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #000000;
+      color: #ffffff;
+    }
+    .tab-btn[aria-selected="true"] {
+      background-color: #16a34a;
+      color: #ffffff;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    canvas.sig-pad {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-black text-white min-h-screen antialiased">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+  <!-- Header -->
+  <header class="bg-zinc-950 text-white sticky top-0 z-30 border-b border-zinc-800 shadow-lg">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-green-600 text-white flex items-center justify-center shrink-0 font-bold shadow-sm">
+          <i data-lucide="hard-hat" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold leading-tight tracking-tight text-white">Reportabilidad Diaria de Faena</h1>
+          <p class="text-xs text-zinc-400">Obras Civiles · Control de Cuadrillas y Turno (12–14 días)</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1.5">
+          <i data-lucide="user-check" class="w-3.5 h-3.5 text-green-400"></i>
+          <label for="sel-perfil-activo" class="text-[11px] text-zinc-300 hidden sm:inline">Perfil:</label>
+          <select id="sel-perfil-activo" class="bg-zinc-900 text-xs font-semibold text-white focus:outline-none cursor-pointer">
+            <option value="Administrador">Administrador (Acceso Total)</option>
+            <option value="Supervisor">Supervisor (Control y Alertas)</option>
+            <option value="Capataz 1 - Obra Gruesa">Capataz 1 - Obra Gruesa</option>
+            <option value="Capataz 2 - Excavación y Fundaciones">Capataz 2 - Excavación y Fund.</option>
+            <option value="Capataz 3 - Terminaciones">Capataz 3 - Terminaciones</option>
+            <option value="Capataz 4 - Tentativo">Capataz 4 - Tentativo</option>
+          </select>
+        </div>
+
+        <button id="btn-export-csv-top" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-green-600 hover:bg-green-500 text-white transition cursor-pointer">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">CSV</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-zinc-950 border-t border-zinc-800 text-zinc-300">
+      <div class="max-w-6xl mx-auto px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Vistas principales">
+        <button type="button" role="tab" aria-selected="true" data-tab="tab-nuevo" class="tab-btn shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer hover:bg-zinc-800">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>Nuevo Reporte</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="tab-panel" class="tab-btn shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer hover:bg-zinc-800">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>Panel y Alertas</span>
+          <span id="badge-alertas" class="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">0</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="tab-historial" class="tab-btn shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer hover:bg-zinc-800">
+          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+          <span>Historial y Firmas</span>
+          <span id="badge-pendientes" class="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-black">0</span>
+        </button>
+        <button id="nav-btn-admin" type="button" role="tab" aria-selected="false" data-tab="tab-admin" class="tab-btn shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer hover:bg-zinc-800">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Administración</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- Role Info Banner -->
+    <div id="perfil-banner" class="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-0.5 rounded-md bg-green-600 text-white font-bold" id="lbl-perfil-tag">Administrador</span>
+        <span id="lbl-perfil-desc" class="text-zinc-300">Acceso completo: coordinación de reportes, edición de listas maestras y generación de Reporte de Turno (12–14 días).</span>
+      </div>
+      <span class="text-green-400 font-semibold">Fecha sistema: 28/11/2026</span>
+    </div>
+
+    <!-- TAB 1: NUEVO REPORTE (CAPATAZ / ADMIN) -->
+    <section id="tab-nuevo" class="tab-panel space-y-5">
+      <div id="supervisor-readonly-notice" class="hidden bg-zinc-900 border border-green-700 text-zinc-100 rounded-2xl p-4 text-xs sm:text-sm flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="eye" class="w-5 h-5 text-green-400 shrink-0"></i>
+          <span>Estás en modo <strong class="text-white">Supervisor</strong>. Puedes revisar reportes, validar firmas, dejar observaciones y generar reportes parciales en <strong class="text-green-400">Panel y Alertas</strong> o <strong class="text-green-400">Historial y Firmas</strong>.</span>
+        </div>
+      </div>
+
+      <form id="form-reporte" class="bg-zinc-900 rounded-2xl border border-zinc-800 shadow-lg p-4 sm:p-6 space-y-6">
+        <!-- Header Form -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800">
+          <div>
+            <h2 class="text-lg font-bold text-white">Reporte Diario de Faena</h2>
+            <p class="text-xs sm:text-sm text-zinc-400">Completa las tareas ejecutadas y el personal asignado (11 hrs base por trabajador).</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-green-400 text-xs font-semibold">
+              <i data-lucide="clock" class="w-4 h-4"></i>
+              <span>Límite: <strong id="lbl-hora-limite" class="text-white">18:00</strong></span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Metadata: Fecha (con botón Hoy), Proyecto, Capataz, Responsable -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="inp-fecha" class="text-xs font-semibold text-zinc-200">Fecha *</label>
+              <button id="btn-fecha-hoy" type="button" class="px-2.5 py-0.5 rounded-md bg-green-600 hover:bg-green-500 text-white text-[11px] font-bold cursor-pointer">Hoy</button>
+            </div>
+            <input id="inp-fecha" type="date" required class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+
+          <div>
+            <label for="inp-proyecto" class="block text-xs font-semibold text-zinc-200 mb-1">Proyecto *</label>
+            <select id="inp-proyecto" required class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500"></select>
+          </div>
+
+          <div>
+            <label for="inp-rol" class="block text-xs font-semibold text-zinc-200 mb-1">Cuadrilla / Capataz *</label>
+            <select id="inp-rol" required class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500"></select>
+          </div>
+
+          <div>
+            <label for="inp-responsable" class="block text-xs font-semibold text-zinc-200 mb-1">Responsable *</label>
+            <input id="inp-responsable" type="text" required placeholder="Nombre del capataz" class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+        </div>
+
+        <!-- Tareas Permanentes (Desplegable + Clic rápido) -->
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold text-white">Tareas Permanentes Ejecutadas</h3>
+              <p class="text-[11px] text-zinc-400">Selecciona desde la lista desplegable o haz clic para marcar las actividades fijas del día.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="sel-tarea-permanente" class="rounded-xl border border-zinc-700 px-3 py-1.5 text-xs text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500">
+                <option value="">+ Agregar tarea permanente...</option>
+              </select>
+            </div>
+          </div>
+          <div id="chips-tareas-permanentes" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Tabla de Tareas (Ítem, Área, Subárea, Descripción + Dictado) -->
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">Tabla de Tareas del Día (Ítems 1–12 · HT)</h3>
+              <p class="text-[11px] text-zinc-400">Elige el Área desde la lista desplegable, describe la actividad y distribuye las 11h (HT).</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="lbl-suma-ht" class="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs font-bold text-amber-400">Suma HT: 0 / 11h</span>
+              <button id="btn-repartir-11h" type="button" class="px-3 py-1.5 rounded-xl border border-green-600 text-green-400 hover:bg-green-950 text-xs font-bold cursor-pointer" title="Divide las 11 horas equitativamente entre las tareas">
+                Repartir 11h
+              </button>
+              <button id="btn-add-tarea" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Agregar Tarea</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800">
+                <tr>
+                  <th class="py-2.5 px-2 font-semibold w-12 text-center">Ítem</th>
+                  <th class="py-2.5 px-2 font-semibold min-w-[140px]">Área (LD)</th>
+                  <th class="py-2.5 px-2 font-semibold min-w-[120px]">Subárea</th>
+                  <th class="py-2.5 px-2 font-semibold min-w-[240px]">Descripción de Actividades Realizadas</th>
+                  <th class="py-2.5 px-2 font-semibold w-20 text-center">HT (hrs)</th>
+                  <th class="py-2.5 px-2 font-semibold min-w-[155px] text-center">Respaldo Fotográfico</th>
+                  <th class="py-2.5 px-2 font-semibold w-12 text-center">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-tareas-form" class="divide-y divide-zinc-800 bg-zinc-900"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tabla de Trabajadores (Autocompletado Lista Maestra + 11 horas) -->
+        <div class="space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">Personal en Terreno (Lista Maestra · 11 hrs base)</h3>
+              <p class="text-[11px] text-zinc-400">Selecciona un trabajador para autocompletar RUT, Nombre, Cargo, Turno y 11 horas asignadas.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-cargar-ultima-cuadrilla" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-green-700 bg-green-950/60 hover:bg-green-900 text-green-300 text-xs font-semibold cursor-pointer" title="Carga el personal del último reporte de esta cuadrilla">
+                <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                <span>Cargar Última Cuadrilla</span>
+              </button>
+              <select id="sel-trabajador-maestro" class="rounded-xl border border-zinc-700 px-3 py-1.5 text-xs text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500">
+                <option value="">+ Seleccionar trabajador por Nombre...</option>
+              </select>
+              <button id="btn-add-trabajador-manual" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-xs font-bold text-white cursor-pointer">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+                <span>Manual</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800">
+                <tr>
+                  <th class="py-2.5 px-3 font-semibold min-w-[115px]">RUT</th>
+                  <th class="py-2.5 px-3 font-semibold min-w-[160px]">Nombre</th>
+                  <th class="py-2.5 px-3 font-semibold min-w-[130px]">Cargo</th>
+                  <th class="py-2.5 px-3 font-semibold min-w-[95px]">Turno</th>
+                  <th class="py-2.5 px-3 font-semibold w-24 text-center">Horas</th>
+                  <th class="py-2.5 px-2 font-semibold w-12 text-center">Quitar</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-trabajadores-form" class="divide-y divide-zinc-800 bg-zinc-900"></tbody>
+              <tfoot class="bg-zinc-950 border-t border-zinc-800 text-xs font-bold text-white">
+                <tr>
+                  <td colspan="4" class="py-2 px-3 text-right">Resumen Jornada: <span id="lbl-total-dotacion" class="text-green-400">0</span> trabajadores</td>
+                  <td class="py-2 px-3 text-center"><span id="lbl-total-hh-form" class="text-green-400">0</span> HH</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- Novedades y Firma Digital del Capataz -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          <div>
+            <label for="inp-incidentes" class="block text-xs font-semibold text-zinc-200 mb-1">Incidentes, Desviaciones o Restricciones</label>
+            <textarea id="inp-incidentes" rows="3" placeholder="Ej: Sin incidentes / Falta stock de pernos / Detención por viento" class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-xs sm:text-sm text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500"></textarea>
+          </div>
+
+          <!-- Firma Digital (8 caracteres) -->
+          <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex flex-col justify-center space-y-2">
+            <div>
+              <label for="inp-codigo-capataz" class="block text-xs font-bold text-white">Firma Digital *</label>
+              <p class="text-[11px] text-zinc-400">Ingresa tu clave diaria de verificación (8 caracteres) para autenticar el envío.</p>
+            </div>
+            <input id="inp-codigo-capataz" type="text" maxlength="8" required placeholder="Ingresa tu código de verificación de 8 caracteres" class="w-full rounded-xl border border-zinc-700 bg-black text-green-400 font-mono text-xs px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-2 border-t border-zinc-800">
+          <button id="btn-limpiar-form" type="button" class="px-4 py-2.5 rounded-xl border border-zinc-700 text-sm font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer">
+            Reiniciar Formulario
+          </button>
+          <button type="submit" class="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span>Enviar Reporte Diario</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- TAB 2: PANEL QUINCENAL Y ALERTAS (SUPERVISOR / ADMIN) -->
+    <section id="tab-panel" class="tab-panel hidden space-y-5">
+      <!-- Supervisor Alerts Center -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="bell-ring" class="w-5 h-5 text-rose-400"></i>
+            <h2 class="text-base font-bold text-white">Centro de Alertas (Supervisión y Control)</h2>
+          </div>
+          <span class="text-xs text-zinc-400">Detección automática de desviaciones de 11h, incidentes y firmas pendientes</span>
+        </div>
+        <div id="lista-alertas" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- Shift Report Controls & Filter -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white">Consolidado y Reporte de Turno (12–14 días)</h2>
+          <p class="text-xs text-zinc-400">Genera el compilado oficial del turno (Administrador) o reporte parcial en tiempo real (Supervisor).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="sel-panel-proyecto" class="rounded-xl border border-zinc-700 px-3 py-1.5 text-xs sm:text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500">
+            <option value="ALL">Todos los proyectos</option>
+          </select>
+          <button id="btn-generar-turno" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">
+            <i data-lucide="file-text" class="w-4 h-4"></i>
+            <span id="lbl-btn-turno">Generar Reporte de Turno</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4">
+          <div class="flex items-center justify-between text-zinc-400 mb-1">
+            <span class="text-xs font-semibold uppercase">Total Horas-Hombre</span>
+            <i data-lucide="clock-3" class="w-4 h-4 text-green-400"></i>
+          </div>
+          <p id="kpi-hh" class="text-2xl sm:text-3xl font-bold text-white">0</p>
+          <p class="text-[11px] text-zinc-400 mt-1">Suma real de cuadrillas</p>
+        </div>
+
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4">
+          <div class="flex items-center justify-between text-zinc-400 mb-1">
+            <span class="text-xs font-semibold uppercase">Tareas Reportadas</span>
+            <i data-lucide="list-checks" class="w-4 h-4 text-green-400"></i>
+          </div>
+          <p id="kpi-tareas" class="text-2xl sm:text-3xl font-bold text-white">0</p>
+          <p class="text-[11px] text-zinc-400 mt-1">Ítems ejecutados en faena</p>
+        </div>
+
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4">
+          <div class="flex items-center justify-between text-zinc-400 mb-1">
+            <span class="text-xs font-semibold uppercase">Reportes Validados</span>
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-green-400"></i>
+          </div>
+          <p id="kpi-validados" class="text-2xl sm:text-3xl font-bold text-white">0 / 0</p>
+          <p class="text-[11px] text-zinc-400 mt-1">Con firma de supervisión</p>
+        </div>
+
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4">
+          <div class="flex items-center justify-between text-zinc-400 mb-1">
+            <span class="text-xs font-semibold uppercase">Jornadas-Persona</span>
+            <i data-lucide="users" class="w-4 h-4 text-green-400"></i>
+          </div>
+          <p id="kpi-dotacion" class="text-2xl sm:text-3xl font-bold text-white">0</p>
+          <p class="text-[11px] text-zinc-400 mt-1">Trabajadores registrados</p>
+        </div>
+      </div>
+
+      <!-- Chart -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">Horas-Hombre y Tareas Ejecutadas por Capataz</h3>
+          <span class="text-[11px] text-zinc-400">Tiempo real</span>
+        </div>
+        <div class="relative h-72 w-full">
+          <canvas id="chart-resumen"></canvas>
+        </div>
+      </div>
+
+      <!-- Consolidated Table -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden">
+        <div class="px-4 py-3 border-b border-zinc-800">
+          <h3 class="text-sm font-bold text-white">Resumen por Cuadrilla / Capataz</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800">
+              <tr>
+                <th class="py-2.5 px-4 font-semibold">Cuadrilla / Rol</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Reportes</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Tareas</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Dotación</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Horas-Hombre</th>
+                <th class="py-2.5 px-4 font-semibold text-right">Validados</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-resumen" class="divide-y divide-zinc-800"></tbody>
+            <tfoot id="tfoot-resumen" class="bg-zinc-950 font-bold text-white border-t border-zinc-800"></tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: HISTORIAL Y VALIDACIÓN -->
+    <section id="tab-historial" class="tab-panel hidden space-y-4">
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-white">Historial de Reportes Diarios y Firmas</h2>
+            <p class="text-xs text-zinc-400">Revisa tareas, personal (11h), firma del capataz y registra el visto bueno de supervisión.</p>
+          </div>
+          <button id="btn-export-csv-hist" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold transition cursor-pointer self-start sm:self-auto">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+            <span>Exportar CSV (Google Sheets)</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="inp-buscar" type="text" placeholder="Buscar por proyecto, tarea, trabajador..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-zinc-700 text-xs sm:text-sm text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+          </div>
+          <select id="sel-filtro-rol" class="rounded-xl border border-zinc-700 px-3 py-2 text-xs sm:text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500">
+            <option value="">Todas las cuadrillas</option>
+          </select>
+          <select id="sel-filtro-estado" class="rounded-xl border border-zinc-700 px-3 py-2 text-xs sm:text-sm text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500">
+            <option value="">Todos los estados</option>
+            <option value="Validado">Validado</option>
+            <option value="Pendiente">Pendiente</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="lista-reportes" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB 4: ADMINISTRACIÓN Y LISTAS MAESTRAS -->
+    <section id="tab-admin" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-4">
+          <h2 class="text-base font-bold text-white">Configuración de Capataces</h2>
+          <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-700 cursor-pointer">
+            <div>
+              <span class="text-xs font-bold text-white block">Habilitar 4° Capataz (Tentativo)</span>
+              <span class="text-[11px] text-zinc-400">Agrega o quita rápidamente la cuarta cuadrilla tentativa.</span>
+            </div>
+            <input id="chk-cuarto-capataz" type="checkbox" class="w-5 h-5 accent-green-500 cursor-pointer" />
+          </label>
+
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-bold text-zinc-300 uppercase">Cuadrillas, Capataz Vinculado y Horario</h3>
+              <button id="btn-guardar-admin" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer shadow-sm">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                <span>Guardar Cambios</span>
+              </button>
+            </div>
+            <p class="text-[11px] text-zinc-400">Al elegir una cuadrilla en Nuevo Reporte, el campo Responsable se autocompletará con el capataz vinculado aquí.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input id="inp-nuevo-rol" type="text" placeholder="Nombre cuadrilla (ej: Cuadrilla 4)" class="sm:col-span-5 rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <input id="inp-nuevo-responsable" type="text" placeholder="Capataz vinculado" class="sm:col-span-4 rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <input id="inp-nuevo-limite" type="time" value="18:00" class="sm:col-span-2 rounded-xl border border-zinc-700 px-2 py-2 text-xs text-white bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <button id="btn-add-rol" type="button" class="sm:col-span-1 px-2.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">+</button>
+            </div>
+            <div id="lista-admin-roles" class="space-y-2 pt-1"></div>
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold text-zinc-300 uppercase">Proyectos Activos</h3>
+            <div class="flex gap-2">
+              <input id="inp-nuevo-proyecto" type="text" placeholder="Ej: Proyecto Spence - Fase II" class="flex-1 rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <button id="btn-add-proyecto" type="button" class="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Agregar</button>
+            </div>
+            <div id="lista-admin-proyectos" class="flex flex-wrap gap-2 pt-1"></div>
+          </div>
+        </div>
+
+        <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-3">
+          <div>
+            <h2 class="text-base font-bold text-white">Lista de Tareas Permanentes</h2>
+            <p class="text-xs text-zinc-400">Aparecen como lista desplegable y botones rápidos en el reporte del capataz.</p>
+          </div>
+          <div class="flex gap-2">
+            <input id="inp-nueva-permanente" type="text" placeholder="Ej: Revisión de herramientas manuales" class="flex-1 rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+            <button id="btn-add-permanente" type="button" class="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Agregar</button>
+          </div>
+          <div id="lista-admin-permanentes" class="flex flex-wrap gap-2 pt-1"></div>
+
+          <div class="pt-4 border-t border-zinc-800 space-y-2.5">
+            <div>
+              <h3 class="text-xs font-bold text-zinc-300 uppercase">Lista Desplegable: Áreas de Trabajo</h3>
+              <p class="text-[11px] text-zinc-400">Edita las áreas disponibles en la tabla de tareas del capataz.</p>
+            </div>
+            <div class="flex gap-2">
+              <input id="inp-nueva-area" type="text" placeholder="Ej: Área Chancado / Piping Norte" class="flex-1 rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black focus:outline-none focus:ring-2 focus:ring-green-500" />
+              <button id="btn-add-area" type="button" class="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Agregar</button>
+            </div>
+            <div id="lista-admin-areas" class="flex flex-wrap gap-2 pt-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lista Maestra de Trabajadores -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-white">Lista Maestra de Personal (Autocompletado · 11h)</h2>
+            <p class="text-xs text-zinc-400">Carga un Excel (.xlsx/.xls), CSV o pega desde Google Sheets para autocompletar por Nombre.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Cargar Excel / CSV</span>
+              <input id="inp-import-excel" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+            </label>
+            <button id="btn-open-paste-sheet" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold cursor-pointer">
+              <i data-lucide="clipboard-paste" class="w-4 h-4 text-green-400"></i>
+              <span>Pegar desde Sheet</span>
+            </button>
+          </div>
+        </div>
+
+        <form id="form-nuevo-trabajador" class="grid grid-cols-1 sm:grid-cols-5 gap-2.5 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+          <input id="adm-rut" type="text" required placeholder="RUT (ej: 16.452.110-4)" class="rounded-lg border border-zinc-700 px-2.5 py-2 text-xs text-white placeholder-zinc-500 bg-black" />
+          <input id="adm-nombre" type="text" required placeholder="Nombre completo" class="rounded-lg border border-zinc-700 px-2.5 py-2 text-xs text-white placeholder-zinc-500 bg-black" />
+          <input id="adm-cargo" type="text" required placeholder="Cargo (ej: Maestro 1ra)" class="rounded-lg border border-zinc-700 px-2.5 py-2 text-xs text-white placeholder-zinc-500 bg-black" />
+          <input id="adm-turno" type="text" required value="Turno A (7x7)" placeholder="Turno" class="rounded-lg border border-zinc-700 px-2.5 py-2 text-xs text-white bg-black" />
+          <button type="submit" class="rounded-lg bg-green-600 hover:bg-green-500 text-white font-bold text-xs py-2 px-3 cursor-pointer">+ Guardar Trabajador</button>
+        </form>
+
+        <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800">
+              <tr>
+                <th class="py-2 px-3 font-semibold">RUT</th>
+                <th class="py-2 px-3 font-semibold">Nombre</th>
+                <th class="py-2 px-3 font-semibold">Cargo</th>
+                <th class="py-2 px-3 font-semibold">Turno</th>
+                <th class="py-2 px-3 font-semibold text-center">Horas Base</th>
+                <th class="py-2 px-3 font-semibold text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-admin-trabajadores" class="divide-y divide-zinc-800"></tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button id="btn-reset-demo" type="button" class="px-3.5 py-2 rounded-xl border border-rose-700 text-rose-400 hover:bg-rose-950 text-xs font-semibold cursor-pointer">
+            Restaurar datos iniciales
+          </button>
+        </div>
+      </div>
+
+      <!-- Códigos de Autenticación de Firmas (8 caracteres) -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Códigos de Autenticación de Firmas (8 caracteres)</h2>
+            <p class="text-xs text-zinc-400">Genera códigos únicos (mayúsculas, minúsculas y números) para cada Capataz y Supervisor y envíalos por WhatsApp.</p>
+          </div>
+          <button id="btn-regen-all-codes" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-green-600 text-green-400 hover:bg-green-950 text-xs font-bold cursor-pointer self-start sm:self-auto">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Regenerar Todos</span>
+          </button>
+        </div>
+
+        <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800">
+              <tr>
+                <th class="py-2 px-3 font-semibold">Perfil / Cuadrilla</th>
+                <th class="py-2 px-3 font-semibold">Usuario Asignado</th>
+                <th class="py-2 px-3 font-semibold">Código (8 chars)</th>
+                <th class="py-2 px-3 font-semibold text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-auth-codes" class="divide-y divide-zinc-800"></tbody>
+          </table>
+        </div>
+
+        <div class="pt-4 border-t border-zinc-800 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">Claves Diarias por Turno (FECHA | RESPONSABLE | FIRMA DIGITAL)</h3>
+              <p class="text-[11px] text-zinc-400">Genera claves irrepetibles día a día para Supervisor 1, Supervisor 2 y Capataces 1–4, o pega tu tabla desde Excel.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="inp-daily-start" type="date" value="2026-12-01" class="rounded-lg border border-zinc-700 bg-black text-white px-2.5 py-1.5 text-xs" />
+              <select id="sel-daily-days" class="rounded-lg border border-zinc-700 bg-black text-white px-2.5 py-1.5 text-xs">
+                <option value="7">7 días</option>
+                <option value="12">12 días</option>
+                <option value="14" selected>14 días</option>
+              </select>
+              <button id="btn-gen-daily-codes" type="button" class="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Generar Turno</button>
+              <button id="btn-open-paste-daily" type="button" class="px-3 py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold cursor-pointer">Pegar Excel</button>
+              <button id="btn-export-daily-xlsx" type="button" class="px-3 py-1.5 rounded-lg border border-green-600 text-green-400 hover:bg-green-950 text-xs font-bold cursor-pointer">Exportar .xlsx</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-zinc-800 rounded-xl max-h-64 overflow-y-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-zinc-950 text-zinc-300 border-b border-zinc-800 sticky top-0">
+                <tr>
+                  <th class="py-2 px-3 font-semibold">FECHA</th>
+                  <th class="py-2 px-3 font-semibold">RESPONSABLE</th>
+                  <th class="py-2 px-3 font-semibold">FIRMA DIGITAL</th>
+                  <th class="py-2 px-3 font-semibold text-right">WhatsApp</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-daily-codes" class="divide-y divide-zinc-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Conexión Google Drive & Apps Script -->
+      <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Conexión Google Drive y Base de Datos</h2>
+            <p class="text-xs text-zinc-400">Enlaces vinculados a tu carpeta 00. APP para sincronizar reportes y fotos (<span class="text-green-400 font-semibold">INICIALES.DDMMAA.T1.01</span>).</p>
+          </div>
+          <button id="btn-copy-apps-script" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer self-start sm:self-auto">
+            <i data-lucide="code-2" class="w-4 h-4"></i>
+            <span>Copiar Código Apps Script</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label for="adm-drive-fotos-id" class="block font-semibold text-zinc-300 mb-1">ID Carpeta Respaldos Fotográficos</label>
+            <input id="adm-drive-fotos-id" type="text" class="w-full rounded-xl border border-zinc-700 bg-black text-white px-3 py-2 font-mono text-xs" />
+          </div>
+          <div>
+            <label for="adm-sheet-id" class="block font-semibold text-zinc-300 mb-1">ID Planilla Base de Datos (Google Sheet)</label>
+            <input id="adm-sheet-id" type="text" class="w-full rounded-xl border border-zinc-700 bg-black text-white px-3 py-2 font-mono text-xs" />
+          </div>
+          <div class="md:col-span-2">
+            <label for="adm-webapp-url" class="block font-semibold text-zinc-300 mb-1">URL Web App de Google Apps Script (opcional para envío directo en la nube)</label>
+            <div class="flex gap-2">
+              <input id="adm-webapp-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 rounded-xl border border-zinc-700 bg-black text-white placeholder-zinc-500 px-3 py-2 text-xs" />
+              <button id="btn-save-drive-cfg" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold cursor-pointer">Guardar Vínculo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal: Detalle, Retroalimentación y Firma Supervisor -->
+  <div id="modal-detalle" class="fixed inset-0 z-40 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-zinc-700">
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between sticky top-0 bg-zinc-900 z-10">
+        <div>
+          <span id="det-id" class="text-xs font-bold text-green-400">REP-001</span>
+          <h3 id="det-titulo" class="text-base font-bold text-white">Detalle del Reporte</h3>
+        </div>
+        <button id="btn-cerrar-detalle" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer" aria-label="Cerrar detalle">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="det-body" class="p-5 space-y-4 text-xs sm:text-sm text-zinc-200"></div>
+      <div class="px-5 py-4 border-t border-zinc-800 bg-zinc-950 space-y-3">
+        <div>
+          <label for="det-observacion-sup" class="block text-xs font-bold text-zinc-200 mb-1">Retroalimentación / Observación de Supervisión o Administración</label>
+          <input id="det-observacion-sup" type="text" placeholder="Ej: Aprobado. Revisar stock de pernos para mañana." class="w-full rounded-xl border border-zinc-700 px-3 py-2 text-xs text-white placeholder-zinc-500 bg-black" />
+        </div>
+        <div id="det-sig-sup-wrap" class="space-y-1.5">
+          <label for="inp-codigo-sup" class="block text-xs font-bold text-zinc-200">Firma Digital de Validación — Supervisor / Admin (8 caracteres) *</label>
+          <input id="inp-codigo-sup" type="text" maxlength="8" placeholder="Ingresa código de validación (8 caracteres)" class="w-full rounded-xl border border-zinc-700 bg-black text-green-400 font-mono text-xs px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500" />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button id="btn-det-eliminar" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-950 cursor-pointer">Eliminar</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-det-export-xlsx" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-green-600 text-green-400 hover:bg-green-950 text-xs font-bold cursor-pointer">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>Planilla Oficial (.xlsx)</span>
+            </button>
+            <button id="btn-det-guardar-validacion" type="button" class="px-4 py-2 rounded-xl text-xs font-bold bg-green-600 hover:bg-green-500 text-white cursor-pointer">Guardar Firma y Validar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reporte de Turno (12-14 días / Parcial) -->
+  <div id="modal-turno" class="fixed inset-0 z-40 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-zinc-700">
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between sticky top-0 bg-zinc-900">
+        <div>
+          <span id="turno-badge" class="text-xs font-bold text-green-400">COMPILADO DE TURNO (12–14 DÍAS)</span>
+          <h3 id="turno-titulo" class="text-base font-bold text-white">Reporte Consolidado de Faena</h3>
+        </div>
+        <button id="btn-cerrar-turno" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="turno-body" class="p-5 space-y-4 text-xs sm:text-sm text-zinc-200"></div>
+      <div class="px-5 py-3.5 border-t border-zinc-800 bg-zinc-950 flex justify-end gap-2">
+        <button id="btn-turno-csv" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Descargar CSV Consolidado</button>
+        <button id="btn-turno-cerrar2" type="button" class="px-4 py-2 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Pegar desde Google Sheets / Excel -->
+  <div id="modal-paste-sheet" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-xl w-full p-5 shadow-2xl border border-zinc-700 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white">Pegar Trabajadores desde Google Sheets o Excel</h3>
+          <p class="text-[11px] text-zinc-400">Copia las filas (incluyendo encabezados RUT, Nombre, Cargo, Turno) y pégalas aquí.</p>
+        </div>
+        <button id="btn-cerrar-paste" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <textarea id="txt-paste-sheet" rows="6" placeholder="RUT&#9;Nombre&#9;Cargo&#9;Turno&#10;15.842.310-2&#9;Juan Carlos Muñoz&#9;Maestro Primera&#9;Turno A (7x7)" class="w-full rounded-xl border border-zinc-700 bg-black text-white placeholder-zinc-500 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-green-500"></textarea>
+      <div class="flex items-center justify-between gap-2">
+        <label class="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+          <input id="chk-replace-workers" type="checkbox" class="accent-green-500" />
+          <span>Reemplazar lista actual</span>
+        </label>
+        <div class="flex items-center gap-2">
+          <button id="btn-cancel-paste" type="button" class="px-3.5 py-2 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer">Cancelar</button>
+          <button id="btn-confirm-paste" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Importar Filas</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Pegar Claves Diarias -->
+  <div id="modal-paste-daily" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-xl w-full p-5 shadow-2xl border border-zinc-700 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white">Pegar Tabla de Claves Diarias (FECHA | RESPONSABLE | FIRMA DIGITAL)</h3>
+          <p class="text-[11px] text-zinc-400">Soporta fechas DD-MM-YYYY o YYYY-MM-DD (incluyendo celdas combinadas de Excel).</p>
+        </div>
+        <button id="btn-cerrar-paste-daily" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-800 text-white cursor-pointer">×</button>
+      </div>
+      <textarea id="txt-paste-daily" rows="6" placeholder="01-12-2026&#9;SUPERVISOR 1&#9;bniLV5cR&#10;&#9;SUPERVISOR 2&#9;kgC8bZzj&#10;&#9;CAPATAZ 1&#9;kX2CeiS2" class="w-full rounded-xl border border-zinc-700 bg-black text-white placeholder-zinc-500 p-3 text-xs font-mono"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="btn-cancel-paste-daily" type="button" class="px-3.5 py-2 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer">Cancelar</button>
+        <button id="btn-confirm-paste-daily" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Cargar Claves</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmación in-page -->
+  <div id="modal-confirm" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-zinc-700 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-9 h-9 rounded-full bg-rose-950 text-rose-400 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 id="conf-title" class="text-sm font-bold text-white">Confirmar acción</h3>
+          <p id="conf-msg" class="text-xs text-zinc-300 mt-1">¿Deseas continuar?</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button id="btn-conf-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer">Cancelar</button>
+        <button id="btn-conf-ok" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'obras_civiles_app_v2';
+      const TODAY_STR = '2026-11-28';
+
+      const DEFAULT_DRIVE_CFG = {
+        rootFolderId: '1mlAwCqdVRQBdcdkWcooWvY7vUcATgOlR',
+        photosFolderId: '1n9jBkc5iWDdpA79XLNYv5sVgydOb7ZFg',
+        sheetId: '1neol2XWxvGJLndQwtMm7QDKTRSFuNMsgNQA_leQjcfQ',
+        webAppUrl: ''
+      };
+
+      const DEFAULT_STATE = {
+        enableFourthCapataz: true,
+        driveConfig: { ...DEFAULT_DRIVE_CFG },
+        projects: ['Proyecto Spence', 'Obras Civiles Planta Concentradora', 'Edificio Administrativo'],
+        areas: ['Sector Norte', 'Sector Sur', 'Edificio Administrativo', 'Toda la Faena', 'Patio de Acopio'],
+        permanentTasks: [
+          'Charla de seguridad diaria (5 min)',
+          'Aseo y orden del área de trabajo',
+          'Extracción y segregación de residuos',
+          'Check-list de EPP y herramientas'
+        ],
+        masterWorkers: [
+          { rut: '15.842.310-2', nombre: 'Juan Carlos Muñoz', cargo: 'Maestro Primera', turno: 'Turno A (7x7)', horasBase: 11 },
+          { rut: '17.219.445-8', nombre: 'Pedro Antonio Silva', cargo: 'Enfierrador', turno: 'Turno A (7x7)', horasBase: 11 },
+          { rut: '18.904.112-K', nombre: 'Luis Alberto Rojas', cargo: 'Operador Retroexcavadora', turno: 'Turno A (7x7)', horasBase: 11 },
+          { rut: '16.553.780-1', nombre: 'Carlos Eduardo Díaz', cargo: 'Carpintero Obra Gruesa', turno: 'Turno A (7x7)', horasBase: 11 },
+          { rut: '19.312.604-5', nombre: 'Matías Ignacio Vega', cargo: 'Jornal', turno: 'Turno B (14x14)', horasBase: 11 }
+        ],
+        reports: [
+          {
+            id: 'REP-001',
+            fecha: '2026-11-27',
+            proyecto: 'Proyecto Spence',
+            rol: 'Capataz 1 - Obra Gruesa',
+            responsable: 'Roberto Morales',
+            tareasPermanentes: ['Charla de seguridad diaria (5 min)', 'Aseo y orden del área de trabajo'],
+            tareas: [
+              { item: 1, area: 'Sector Norte', subarea: 'Losa N2 Eje A-C', descripcion: 'Hormigonado de pilares H30 (24 m3) con vibrador de inmersión.' },
+              { item: 2, area: 'Sector Norte', subarea: 'Vigas Nivel 2', descripcion: 'Instalación de moldaje metálico y verificación de plomo.' }
+            ],
+            trabajadores: [
+              { rut: '15.842.310-2', nombre: 'Juan Carlos Muñoz', cargo: 'Maestro Primera', turno: 'Turno A (7x7)', horas: 11 },
+              { rut: '17.219.445-8', nombre: 'Pedro Antonio Silva', cargo: 'Enfierrador', turno: 'Turno A (7x7)', horas: 11 }
+            ],
+            incidentes: 'Sin incidentes',
+            fotosUrl: 'https://drive.google.com/drive/folders/ejemplo-capataz-1',
+            fotosLocal: [],
+            firmaCapataz: '',
+            firmaSupervisor: '',
+            observacionSupervisor: 'Conforme con avance de hormigonado.',
+            estado: 'Validado'
+          },
+          {
+            id: 'REP-002',
+            fecha: '2026-11-28',
+            proyecto: 'Proyecto Spence',
+            rol: 'Capataz 2 - Excavación y Fundaciones',
+            responsable: 'Héctor Fuentes',
+            tareasPermanentes: ['Charla de seguridad diaria (5 min)', 'Check-list de EPP y herramientas'],
+            tareas: [
+              { item: 1, area: 'Sector Sur', subarea: 'Zanja Perimetral', descripcion: 'Excavación con retroexcavadora CAT 416 y perfilado de talud.' }
+            ],
+            trabajadores: [
+              { rut: '18.904.112-K', nombre: 'Luis Alberto Rojas', cargo: 'Operador Retroexcavadora', turno: 'Turno A (7x7)', horas: 12 },
+              { rut: '19.312.604-5', nombre: 'Matías Ignacio Vega', cargo: 'Jornal', turno: 'Turno B (14x14)', horas: 11 }
+            ],
+            incidentes: '1 hora extra por término de compactación en zanja.',
+            fotosUrl: '',
+            fotosLocal: [],
+            firmaCapataz: '',
+            firmaSupervisor: '',
+            observacionSupervisor: '',
+            estado: 'Pendiente'
+          }
+        ]
+      };
+
+      let state = loadState();
+      let activeProfile = 'Administrador';
+      let formTasks = [{ item: 1, area: 'Sector Norte', subarea: '', descripcion: '' }];
+      let formWorkers = [];
+      let formPermTasks = [];
+      let pendingPhotos = [];
+      let chartInstance = null;
+      let currentDetailId = null;
+      let confirmCallback = null;
+
+      function generate8CharCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        let out = '';
+        for (let i = 0; i < 8; i++) {
+          out += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return out;
+      }
+
+      function buildDefaultAuthCodes(rolesList) {
+        const list = (rolesList || []).map(r => ({
+          perfil: r.rol,
+          usuario: r.responsable || r.rol,
+          codigo: generate8CharCode()
+        }));
+        list.push({ perfil: 'Supervisor', usuario: 'Supervisor de Faena', codigo: generate8CharCode() });
+        list.push({ perfil: 'Administrador', usuario: 'Administrador', codigo: generate8CharCode() });
+        return list;
+      }
+
+      function getDefaultRoles(includeFourth) {
+        const base = [
+          { rol: 'Capataz 1 - Obra Gruesa', responsable: 'Roberto Morales', limite: '18:00' },
+          { rol: 'Capataz 2 - Excavación y Fundaciones', responsable: 'Héctor Fuentes', limite: '18:00' },
+          { rol: 'Capataz 3 - Terminaciones', responsable: 'Carlos Mendoza', limite: '18:00' }
+        ];
+        if (includeFourth) {
+          base.push({ rol: 'Capataz 4 - Tentativo', responsable: 'Por asignar', limite: '18:00' });
+        }
+        return base;
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.reports)) {
+              if (!Array.isArray(parsed.roles) || parsed.roles.length === 0) {
+                parsed.roles = getDefaultRoles(parsed.enableFourthCapataz !== false);
+              }
+              if (!parsed.driveConfig) {
+                parsed.driveConfig = { ...DEFAULT_DRIVE_CFG };
+              }
+              if (!Array.isArray(parsed.authCodes) || parsed.authCodes.length === 0) {
+                parsed.authCodes = buildDefaultAuthCodes(parsed.roles);
+              }
+              if (!Array.isArray(parsed.dailyCodes)) {
+                parsed.dailyCodes = [];
+              }
+              return parsed;
+            }
+          }
+        } catch (e) {}
+        const fresh = JSON.parse(JSON.stringify(DEFAULT_STATE));
+        fresh.roles = getDefaultRoles(fresh.enableFourthCapataz !== false);
+        fresh.authCodes = buildDefaultAuthCodes(fresh.roles);
+        return fresh;
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function showToast(msg, type = 'success') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const colors = type === 'error' ? 'bg-rose-600 text-white' : type === 'info' ? 'bg-zinc-800 border border-zinc-600 text-white' : 'bg-green-600 text-white';
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold ${colors}`;
+        toast.textContent = msg;
+        container.appendChild(toast);
+        setTimeout(() => toast.remove(), 3200);
+      }
+
+      function getActiveRoles() {
+        if (!Array.isArray(state.roles) || state.roles.length === 0) {
+          state.roles = getDefaultRoles(state.enableFourthCapataz !== false);
+        }
+        return state.roles;
+      }
+
+      function setupSignaturePad(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        const ctx = canvas.getContext('2d');
+        let drawing = false;
+        let hasDrawn = false;
+
+        function getPos(e) {
+          const rect = canvas.getBoundingClientRect();
+          const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+          const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+          return {
+            x: (clientX - rect.left) * (canvas.width / rect.width),
+            y: (clientY - rect.top) * (canvas.height / rect.height)
+          };
+        }
+
+        function start(e) {
+          drawing = true;
+          hasDrawn = true;
+          const pos = getPos(e);
+          ctx.beginPath();
+          ctx.moveTo(pos.x, pos.y);
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = '#ffffff';
+        }
+        function move(e) {
+          if (!drawing) return;
+          if (e.touches) e.preventDefault();
+          const pos = getPos(e);
+          ctx.lineTo(pos.x, pos.y);
+          ctx.stroke();
+        }
+        function end() { drawing = false; }
+
+        canvas.addEventListener('mousedown', start);
+        canvas.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
+        canvas.addEventListener('touchstart', start, { passive: false });
+        canvas.addEventListener('touchmove', move, { passive: false });
+        canvas.addEventListener('touchend', end);
+
+        return {
+          clear() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            hasDrawn = false;
+          },
+          isEmpty() { return !hasDrawn; },
+          toDataURL() { return hasDrawn ? canvas.toDataURL('image/png') : ''; }
+        };
+      }
+
+
+      function applyProfileUI() {
+        const tag = document.getElementById('lbl-perfil-tag');
+        const desc = document.getElementById('lbl-perfil-desc');
+        const adminTab = document.getElementById('nav-btn-admin');
+        const supNotice = document.getElementById('supervisor-readonly-notice');
+        const btnTurnoLbl = document.getElementById('lbl-btn-turno');
+
+        tag.textContent = activeProfile;
+        if (activeProfile === 'Administrador') {
+          desc.textContent = 'Acceso completo: coordinación de reportes, edición de listas maestras y generación de Reporte de Turno (12–14 días).';
+          adminTab.classList.remove('hidden');
+          supNotice.classList.add('hidden');
+          btnTurnoLbl.textContent = 'Generar Reporte de Turno (12–14 días)';
+        } else if (activeProfile === 'Supervisor') {
+          desc.textContent = 'Supervisión en tiempo real: revisión de reportes, alertas de desviaciones (11h), firmas de validación y reporte parcial.';
+          adminTab.classList.add('hidden');
+          supNotice.classList.remove('hidden');
+          btnTurnoLbl.textContent = 'Generar Reporte Parcial de Turno';
+          if (!document.getElementById('tab-admin').classList.contains('hidden')) {
+            switchTab('tab-panel');
+          }
+        } else {
+          desc.textContent = 'Perfil Capataz: registro de reporte diario con tabla de tareas, dictado opcional, personal autocompletado (11h) y firma.';
+          adminTab.classList.add('hidden');
+          supNotice.classList.add('hidden');
+          document.getElementById('inp-rol').value = activeProfile;
+          syncRoleSelection();
+          if (!document.getElementById('tab-admin').classList.contains('hidden')) {
+            switchTab('tab-nuevo');
+          }
+        }
+      }
+
+      function populateSelectors() {
+        const selProj = document.getElementById('inp-proyecto');
+        const selPanelProj = document.getElementById('sel-panel-proyecto');
+        selProj.innerHTML = state.projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+        selPanelProj.innerHTML = '<option value="ALL">Todos los proyectos</option>' +
+          state.projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+
+        const roles = getActiveRoles();
+        const selRol = document.getElementById('inp-rol');
+        const selFiltroRol = document.getElementById('sel-filtro-rol');
+        selRol.innerHTML = roles.map(r => `<option value="${escapeHtml(r.rol)}">${escapeHtml(r.rol)}</option>`).join('');
+        selFiltroRol.innerHTML = '<option value="">Todas las cuadrillas</option>' +
+          roles.map(r => `<option value="${escapeHtml(r.rol)}">${escapeHtml(r.rol)}</option>`).join('');
+
+        const selPerm = document.getElementById('sel-tarea-permanente');
+        selPerm.innerHTML = '<option value="">+ Agregar tarea permanente...</option>' +
+          state.permanentTasks.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+
+        const selWorker = document.getElementById('sel-trabajador-maestro');
+        const sortedWorkers = [...state.masterWorkers].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+        selWorker.innerHTML = '<option value="">+ Seleccionar trabajador por Nombre...</option>' +
+          sortedWorkers.map(w => `<option value="${escapeHtml(w.rut || w.nombre)}">${escapeHtml(w.nombre)} — ${escapeHtml(w.cargo || 'Sin cargo')}</option>`).join('');
+
+        const selPerfil = document.getElementById('sel-perfil-activo');
+        const prevPerfil = activeProfile;
+        selPerfil.innerHTML = '<option value="Administrador">Administrador (Acceso Total)</option>' +
+          '<option value="Supervisor">Supervisor (Control y Alertas)</option>' +
+          roles.map(r => `<option value="${escapeHtml(r.rol)}">${escapeHtml(r.rol)}</option>`).join('');
+        if (Array.from(selPerfil.options).some(o => o.value === prevPerfil)) {
+          selPerfil.value = prevPerfil;
+        } else {
+          activeProfile = 'Administrador';
+          selPerfil.value = 'Administrador';
+        }
+        syncRoleSelection();
+      }
+
+      function syncRoleSelection() {
+        const rolVal = document.getElementById('inp-rol').value;
+        const found = getActiveRoles().find(r => r.rol === rolVal) || getActiveRoles()[0];
+        if (found) {
+          document.getElementById('lbl-hora-limite').textContent = found.limite || '18:00';
+          document.getElementById('inp-responsable').value = found.responsable || '';
+        }
+      }
+
+      function renderPermChips() {
+        const box = document.getElementById('chips-tareas-permanentes');
+        box.innerHTML = state.permanentTasks.map(task => {
+          const active = formPermTasks.includes(task);
+          return `
+            <button type="button" data-toggle-perm="${escapeHtml(task)}" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${active ? 'bg-green-600 text-white border-green-500' : 'bg-black text-zinc-200 border-zinc-700 hover:bg-zinc-800'}">
+              ${active ? '✓ ' : '+ '}${escapeHtml(task)}
+            </button>
+          `;
+        }).join('');
+      }
+
+      function updateHTSum() {
+        const rawSum = formTasks.reduce((a, t) => a + (parseFloat(t.ht) || 0), 0);
+        const sum = Math.round(rawSum * 100) / 100;
+        const lbl = document.getElementById('lbl-suma-ht');
+        if (lbl) {
+          const diff = Math.round((11 - sum) * 100) / 100;
+          if (Math.abs(diff) < 0.01) {
+            lbl.textContent = `Suma HT: 11 / 11h ✓`;
+            lbl.className = 'px-2.5 py-1 rounded-lg bg-green-950 border border-green-600 text-xs font-bold text-green-400';
+          } else if (diff > 0) {
+            lbl.textContent = `Suma HT: ${sum} / 11h (faltan ${diff}h)`;
+            lbl.className = 'px-2.5 py-1 rounded-lg bg-zinc-950 border border-amber-600 text-xs font-bold text-amber-400';
+          } else {
+            lbl.textContent = `Suma HT: ${sum} / 11h (sobran ${Math.abs(diff)}h)`;
+            lbl.className = 'px-2.5 py-1 rounded-lg bg-rose-950 border border-rose-600 text-xs font-bold text-rose-400';
+          }
+        }
+      }
+
+      function distribute11Hours() {
+        const n = formTasks.length;
+        if (n === 0) return;
+        const base = Math.floor((11 / n) * 10) / 10;
+        let used = 0;
+        for (let i = 0; i < n; i++) {
+          if (i === n - 1) {
+            formTasks[i].ht = Math.round((11 - used) * 10) / 10;
+          } else {
+            formTasks[i].ht = base;
+            used += base;
+          }
+        }
+        renderTasksTable();
+      }
+
+      function renderTasksTable() {
+        const tbody = document.getElementById('tbody-tareas-form');
+        const areasList = Array.isArray(state.areas) && state.areas.length ? state.areas : ['Sector Norte'];
+        tbody.innerHTML = formTasks.map((t, idx) => {
+          const areaOpts = areasList.map(a => `<option value="${escapeHtml(a)}" ${t.area === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('');
+          return `
+          <tr>
+            <td class="py-2 px-2 text-center font-bold text-green-400">${idx + 1}</td>
+            <td class="py-2 px-2">
+              <select data-task-field="area" data-idx="${idx}" class="w-full rounded-lg border border-zinc-700 bg-black text-white px-2 py-1.5 text-xs">
+                ${areaOpts}
+              </select>
+            </td>
+            <td class="py-2 px-2">
+              <input type="text" data-task-field="subarea" data-idx="${idx}" value="${escapeHtml(t.subarea)}" placeholder="Subárea" class="w-full rounded-lg border border-zinc-700 bg-black text-white placeholder-zinc-500 px-2 py-1.5 text-xs" />
+            </td>
+            <td class="py-2 px-2">
+              <div class="flex items-start gap-1.5">
+                <textarea rows="2" data-task-field="descripcion" data-idx="${idx}" placeholder="Describe actividad, códigos técnicos o dicta..." class="flex-1 rounded-lg border border-zinc-700 bg-black text-white placeholder-zinc-500 px-2 py-1.5 text-xs">${escapeHtml(t.descripcion)}</textarea>
+                <button type="button" data-dictate-idx="${idx}" title="Dictar por voz" class="p-2 rounded-lg bg-green-600 hover:bg-green-500 text-white cursor-pointer shrink-0">
+                  <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </td>
+            <td class="py-2 px-2 text-center">
+              <input type="number" step="0.5" min="0" max="24" data-task-field="ht" data-idx="${idx}" value="${t.ht !== undefined ? t.ht : ''}" placeholder="0" class="w-16 text-center rounded-lg border border-zinc-700 bg-black text-green-400 font-bold px-1.5 py-1.5 text-xs" />
+            </td>
+            <td class="py-2 px-2 text-center">
+              <div class="flex flex-col items-center gap-1.5">
+                <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white text-[11px] font-bold cursor-pointer">
+                  <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                  <span>Adjuntar Fotos</span>
+                  <input type="file" accept="image/*" multiple data-task-photo-idx="${idx}" class="hidden" />
+                </label>
+                ${(t.fotos && t.fotos.length) ? `<div class="flex flex-wrap justify-center gap-1">${t.fotos.map((f, fIdx) => `
+                  <div class="relative group bg-black border border-zinc-700 rounded p-0.5 text-[9px] text-green-400 font-mono">
+                    <img src="${f.dataUrl}" alt="${escapeHtml(f.code)}" class="w-10 h-8 object-cover rounded mx-auto mb-0.5" />
+                    <span class="block truncate max-w-[74px]">${escapeHtml(f.code)}</span>
+                    <button type="button" data-del-task-photo="${idx}:${fIdx}" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-600 text-white text-[9px] leading-none flex items-center justify-center cursor-pointer">×</button>
+                  </div>`).join('')}</div>` : '<span class="text-[10px] text-zinc-500">Sin fotos</span>'}
+              </div>
+            </td>
+            <td class="py-2 px-2 text-center">
+              <button type="button" data-del-task="${idx}" class="p-1.5 rounded-lg text-rose-400 hover:bg-rose-950 cursor-pointer" title="Quitar fila">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </td>
+          </tr>`;
+        }).join('');
+        updateHTSum();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+      }
+
+      function renderWorkersTable() {
+        const tbody = document.getElementById('tbody-trabajadores-form');
+        if (formWorkers.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-4 px-3 text-center text-zinc-400">Agrega trabajadores desde la Lista Maestra o en modo Manual (11 hrs por defecto).</td></tr>`;
+        } else {
+          tbody.innerHTML = formWorkers.map((w, idx) => `
+            <tr>
+              <td class="py-2 px-2"><input type="text" data-worker-field="rut" data-idx="${idx}" value="${escapeHtml(w.rut)}" placeholder="RUT" class="w-full rounded-lg border border-zinc-700 bg-black text-white px-2 py-1.5 text-xs" /></td>
+              <td class="py-2 px-2"><input type="text" data-worker-field="nombre" data-idx="${idx}" value="${escapeHtml(w.nombre)}" placeholder="Nombre" class="w-full rounded-lg border border-zinc-700 bg-black text-white px-2 py-1.5 text-xs" /></td>
+              <td class="py-2 px-2"><input type="text" data-worker-field="cargo" data-idx="${idx}" value="${escapeHtml(w.cargo)}" placeholder="Cargo" class="w-full rounded-lg border border-zinc-700 bg-black text-white px-2 py-1.5 text-xs" /></td>
+              <td class="py-2 px-2"><input type="text" data-worker-field="turno" data-idx="${idx}" value="${escapeHtml(w.turno)}" placeholder="Turno" class="w-full rounded-lg border border-zinc-700 bg-black text-white px-2 py-1.5 text-xs" /></td>
+              <td class="py-2 px-2 text-center"><input type="number" min="0" max="24" data-worker-field="horas" data-idx="${idx}" value="${Number(w.horas)}" class="w-16 text-center rounded-lg border border-zinc-700 bg-black text-green-400 px-2 py-1.5 text-xs font-bold" /></td>
+              <td class="py-2 px-2 text-center">
+                <button type="button" data-del-worker="${idx}" class="p-1.5 rounded-lg text-rose-400 hover:bg-rose-950 cursor-pointer"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+              </td>
+            </tr>
+          `).join('');
+        }
+        const totalHH = formWorkers.reduce((acc, w) => acc + Number(w.horas || 0), 0);
+        document.getElementById('lbl-total-dotacion').textContent = formWorkers.length;
+        document.getElementById('lbl-total-hh-form').textContent = totalHH;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+      }
+
+      function computeAlerts() {
+        const alerts = [];
+        state.reports.forEach(r => {
+          if (r.estado === 'Pendiente') {
+            alerts.push({ type: 'warning', title: `${r.id} pendiente de validación`, desc: `${r.rol} (${r.fecha}) aún no tiene firma de supervisión.` });
+          }
+          const deviations = (r.trabajadores || []).filter(w => Number(w.horas) !== 11);
+          if (deviations.length > 0) {
+            alerts.push({ type: 'info', title: `Desviación de 11h en ${r.id}`, desc: `${deviations.map(d => `${d.nombre} (${d.horas}h)`).join(', ')}` });
+          }
+          if (r.incidentes && !r.incidentes.toLowerCase().includes('sin incidentes')) {
+            alerts.push({ type: 'danger', title: `Novedad / Restricción en ${r.id}`, desc: r.incidentes });
+          }
+        });
+        return alerts;
+      }
+
+      function updateBadges() {
+        const pendientes = state.reports.filter(r => r.estado === 'Pendiente').length;
+        const alerts = computeAlerts().length;
+        document.getElementById('badge-pendientes').textContent = pendientes;
+        document.getElementById('badge-alertas').textContent = alerts;
+      }
+
+      function renderPanel() {
+        const alerts = computeAlerts();
+        const alertBox = document.getElementById('lista-alertas');
+        if (alerts.length === 0) {
+          alertBox.innerHTML = `<div class="col-span-full p-3 rounded-xl bg-green-950 border border-green-700 text-xs text-green-300">Sin alertas activas: todos los reportes están validados y sin desviaciones.</div>`;
+        } else {
+          alertBox.innerHTML = alerts.map(a => {
+            const cls = a.type === 'danger' ? 'bg-rose-950/70 border-rose-700 text-rose-200' : a.type === 'warning' ? 'bg-amber-950/70 border-amber-700 text-amber-200' : 'bg-zinc-950 border-zinc-700 text-zinc-200';
+            return `<div class="p-3 rounded-xl border text-xs ${cls}"><strong class="block text-white">${escapeHtml(a.title)}</strong><span>${escapeHtml(a.desc)}</span></div>`;
+          }).join('');
+        }
+
+        const projFilter = document.getElementById('sel-panel-proyecto').value;
+        const filtered = projFilter === 'ALL' ? state.reports : state.reports.filter(r => r.proyecto === projFilter);
+
+        let totalHH = 0, totalTareas = 0, totalDot = 0, validados = 0;
+        filtered.forEach(r => {
+          totalTareas += (r.tareas || []).length;
+          totalDot += (r.trabajadores || []).length;
+          totalHH += (r.trabajadores || []).reduce((a, w) => a + Number(w.horas || 0), 0);
+          if (r.estado === 'Validado') validados++;
+        });
+
+        document.getElementById('kpi-hh').textContent = totalHH.toLocaleString('es-CL');
+        document.getElementById('kpi-tareas').textContent = totalTareas;
+        document.getElementById('kpi-validados').textContent = `${validados} / ${filtered.length}`;
+        document.getElementById('kpi-dotacion').textContent = totalDot;
+
+        const roles = getActiveRoles();
+        const rows = roles.map(ro => {
+          const items = filtered.filter(r => r.rol === ro.rol);
+          const tareas = items.reduce((a, r) => a + (r.tareas || []).length, 0);
+          const dot = items.reduce((a, r) => a + (r.trabajadores || []).length, 0);
+          const hh = items.reduce((a, r) => a + (r.trabajadores || []).reduce((s, w) => s + Number(w.horas || 0), 0), 0);
+          const val = items.filter(r => r.estado === 'Validado').length;
+          return { rol: ro.rol, count: items.length, tareas, dot, hh, val };
+        });
+
+        document.getElementById('tbody-resumen').innerHTML = rows.map(r => `
+          <tr class="hover:bg-zinc-800/60">
+            <td class="py-2.5 px-4 font-medium text-white">${escapeHtml(r.rol)}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-200">${r.count}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-200">${r.tareas}</td>
+            <td class="py-2.5 px-3 text-right text-zinc-200">${r.dot}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-green-400">${r.hh}</td>
+            <td class="py-2.5 px-4 text-right text-zinc-200">${r.val}</td>
+          </tr>
+        `).join('');
+
+        document.getElementById('tfoot-resumen').innerHTML = `
+          <tr>
+            <td class="py-2.5 px-4">Total Turno</td>
+            <td class="py-2.5 px-3 text-right">${filtered.length}</td>
+            <td class="py-2.5 px-3 text-right">${totalTareas}</td>
+            <td class="py-2.5 px-3 text-right">${totalDot}</td>
+            <td class="py-2.5 px-3 text-right text-green-400">${totalHH}</td>
+            <td class="py-2.5 px-4 text-right">${validados}</td>
+          </tr>
+        `;
+
+        const ctx = document.getElementById('chart-resumen');
+        if (ctx && typeof Chart !== 'undefined') {
+          if (chartInstance) chartInstance.destroy();
+          chartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: rows.map(r => r.rol.split(' - ')[0]),
+              datasets: [
+                { label: 'Horas-Hombre', data: rows.map(r => r.hh), backgroundColor: '#16a34a', borderRadius: 6 },
+                { label: 'Tareas Ejecutadas', data: rows.map(r => r.tareas), backgroundColor: '#e4e4e7', borderRadius: 6 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { labels: { color: '#e4e4e7' } } },
+              scales: {
+                x: { ticks: { color: '#a1a1aa' }, grid: { color: '#27272a' } },
+                y: { beginAtZero: true, ticks: { color: '#a1a1aa' }, grid: { color: '#27272a' } }
+              }
+            }
+          });
+        }
+      }
+
+      function renderHistorial() {
+        const q = document.getElementById('inp-buscar').value.trim().toLowerCase();
+        const rolF = document.getElementById('sel-filtro-rol').value;
+        const estF = document.getElementById('sel-filtro-estado').value;
+
+        const list = state.reports.filter(r => {
+          if (rolF && r.rol !== rolF) return false;
+          if (estF && r.estado !== estF) return false;
+          if (q) {
+            const hay = `${r.id} ${r.proyecto} ${r.rol} ${r.responsable} ${r.incidentes} ${(r.tareas || []).map(t => t.descripcion).join(' ')} ${(r.trabajadores || []).map(w => w.nombre).join(' ')}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const container = document.getElementById('lista-reportes');
+        if (list.length === 0) {
+          container.innerHTML = `<div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-8 text-center text-zinc-400 text-sm">No hay reportes que coincidan con los filtros.</div>`;
+          return;
+        }
+
+        container.innerHTML = list.map(r => {
+          const isVal = r.estado === 'Validado';
+          const hh = (r.trabajadores || []).reduce((a, w) => a + Number(w.horas || 0), 0);
+          return `
+            <article class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 space-y-2.5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold text-green-400 bg-green-950 border border-green-800 px-2 py-0.5 rounded-md">${escapeHtml(r.id)}</span>
+                    <span class="text-xs font-semibold text-zinc-200">${escapeHtml(r.proyecto)}</span>
+                    <span class="text-xs text-zinc-400">${escapeHtml(r.fecha)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isVal ? 'bg-green-600 text-white' : 'bg-amber-500 text-black'}">${escapeHtml(r.estado)}</span>
+                  </div>
+                  <p class="text-sm font-bold text-white mt-1">${escapeHtml(r.rol)} · ${escapeHtml(r.responsable)}</p>
+                </div>
+                <div class="flex items-center gap-4 text-xs">
+                  <div><span class="text-zinc-400 block">Tareas</span><strong class="text-white">${(r.tareas || []).length}</strong></div>
+                  <div><span class="text-zinc-400 block">Dotación</span><strong class="text-white">${(r.trabajadores || []).length}</strong></div>
+                  <div><span class="text-zinc-400 block">HH</span><strong class="text-green-400">${hh}</strong></div>
+                </div>
+              </div>
+              <div class="text-xs text-zinc-400 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+                <span>Permanentes: ${(r.tareasPermanentes || []).length} · Novedades: ${escapeHtml(r.incidentes || 'Sin incidentes')}</span>
+                <button type="button" data-open-detail="${escapeHtml(r.id)}" class="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white font-bold cursor-pointer">
+                  Ver Detalle y Firmar
+                </button>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      function renderAdmin() {
+        document.getElementById('chk-cuarto-capataz').checked = !!state.enableFourthCapataz;
+
+        const roles = getActiveRoles();
+        document.getElementById('lista-admin-roles').innerHTML = roles.map((r, idx) => `
+          <div class="grid grid-cols-12 items-center gap-2 bg-black border border-zinc-700 rounded-xl p-2">
+            <input type="text" data-edit-rol-name="${idx}" value="${escapeHtml(r.rol)}" placeholder="Cuadrilla" class="col-span-5 bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-green-500" />
+            <input type="text" data-edit-rol-resp="${idx}" value="${escapeHtml(r.responsable || '')}" placeholder="Capataz vinculado" class="col-span-4 bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-green-500" />
+            <input type="time" data-edit-rol-limite="${idx}" value="${escapeHtml(r.limite || '18:00')}" class="col-span-2 bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1.5 text-xs text-green-400 font-semibold focus:outline-none focus:ring-1 focus:ring-green-500" />
+            <button type="button" data-del-rol="${idx}" class="col-span-1 p-1.5 rounded-lg text-rose-400 hover:bg-rose-950 cursor-pointer text-center" title="Eliminar cuadrilla">×</button>
+          </div>
+        `).join('');
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+
+        document.getElementById('lista-admin-proyectos').innerHTML = state.projects.map((p, idx) => `
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black border border-zinc-700 text-xs font-medium text-white">
+            ${escapeHtml(p)}
+            <button type="button" data-del-proj="${idx}" class="text-rose-400 font-bold cursor-pointer">×</button>
+          </span>
+        `).join('');
+
+        document.getElementById('lista-admin-permanentes').innerHTML = state.permanentTasks.map((t, idx) => `
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black border border-green-700 text-xs font-medium text-green-300">
+            ${escapeHtml(t)}
+            <button type="button" data-del-perm="${idx}" class="text-rose-400 font-bold cursor-pointer">×</button>
+          </span>
+        `).join('');
+
+        document.getElementById('lista-admin-areas').innerHTML = (state.areas || []).map((a, idx) => `
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black border border-zinc-700 text-xs font-medium text-white">
+            ${escapeHtml(a)}
+            <button type="button" data-del-area="${idx}" class="text-rose-400 font-bold cursor-pointer">×</button>
+          </span>
+        `).join('');
+
+        if (!Array.isArray(state.authCodes) || state.authCodes.length === 0) {
+          state.authCodes = buildDefaultAuthCodes(getActiveRoles());
+        }
+        document.getElementById('tbody-auth-codes').innerHTML = state.authCodes.map((ac, idx) => `
+          <tr class="hover:bg-zinc-800/60">
+            <td class="py-2 px-3 font-medium text-white">${escapeHtml(ac.perfil)}</td>
+            <td class="py-2 px-3"><input type="text" data-auth-user="${idx}" value="${escapeHtml(ac.usuario)}" class="w-full rounded-lg border border-zinc-700 bg-black text-zinc-200 px-2 py-1 text-xs" /></td>
+            <td class="py-2 px-3"><input type="text" maxlength="8" data-auth-code="${idx}" value="${escapeHtml(ac.codigo)}" class="w-28 rounded-lg border border-zinc-700 bg-black text-green-400 font-mono font-bold px-2 py-1 text-xs text-center" /></td>
+            <td class="py-2 px-3 text-right space-x-1.5 whitespace-nowrap">
+              <button type="button" data-regen-code="${idx}" class="px-2.5 py-1 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-[11px] font-semibold cursor-pointer">Regenerar</button>
+              <button type="button" data-copy-wa="${idx}" class="px-2.5 py-1 rounded-lg bg-green-600 hover:bg-green-500 text-white text-[11px] font-bold cursor-pointer">Copiar WhatsApp</button>
+            </td>
+          </tr>
+        `).join('');
+
+        const dailyList = Array.isArray(state.dailyCodes) ? state.dailyCodes : [];
+        const tbodyDaily = document.getElementById('tbody-daily-codes');
+        if (dailyList.length === 0) {
+          tbodyDaily.innerHTML = '<tr><td colspan="4" class="py-3 px-3 text-center text-zinc-400">Sin claves diarias generadas aún. Presiona "Generar Turno" o "Pegar Excel".</td></tr>';
+        } else {
+          tbodyDaily.innerHTML = dailyList.map((dc, idx) => {
+            const p = String(dc.fecha || '').split('-');
+            const dispDate = p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : dc.fecha;
+            return `
+              <tr class="hover:bg-zinc-800/60">
+                <td class="py-1.5 px-3 text-zinc-300">${escapeHtml(dispDate)}</td>
+                <td class="py-1.5 px-3 font-medium text-white">${escapeHtml(dc.responsable)}</td>
+                <td class="py-1.5 px-3 font-mono font-bold text-green-400">${escapeHtml(dc.codigo)}</td>
+                <td class="py-1.5 px-3 text-right">
+                  <button type="button" data-copy-daily-wa="${idx}" class="px-2 py-1 rounded bg-green-600 hover:bg-green-500 text-white text-[10px] font-bold cursor-pointer">Copiar WA</button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        const dCfg = state.driveConfig || DEFAULT_DRIVE_CFG;
+        document.getElementById('adm-drive-fotos-id').value = dCfg.photosFolderId || '';
+        document.getElementById('adm-sheet-id').value = dCfg.sheetId || '';
+        document.getElementById('adm-webapp-url').value = dCfg.webAppUrl || '';
+
+        document.getElementById('tbody-admin-trabajadores').innerHTML = state.masterWorkers.map((w, idx) => `
+          <tr class="hover:bg-zinc-800/60">
+            <td class="py-2 px-3 font-medium text-white">${escapeHtml(w.rut)}</td>
+            <td class="py-2 px-3 text-zinc-200">${escapeHtml(w.nombre)}</td>
+            <td class="py-2 px-3 text-zinc-200">${escapeHtml(w.cargo)}</td>
+            <td class="py-2 px-3 text-zinc-200">${escapeHtml(w.turno)}</td>
+            <td class="py-2 px-3 text-center font-bold text-green-400">${w.horasBase}h</td>
+            <td class="py-2 px-3 text-right">
+              <button type="button" data-del-master-worker="${idx}" class="text-rose-400 hover:underline font-semibold cursor-pointer">Quitar</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      function openDetailModal(id) {
+        const r = state.reports.find(x => x.id === id);
+        if (!r) return;
+        currentDetailId = id;
+        document.getElementById('det-id').textContent = `${r.id} · ${r.fecha} · ${r.proyecto}`;
+        document.getElementById('det-titulo').textContent = `${r.rol} (${r.responsable})`;
+        document.getElementById('det-observacion-sup').value = r.observacionSupervisor || '';
+        document.getElementById('inp-codigo-sup').value = '';
+
+        const tareasHtml = (r.tareas || []).map(t => `
+          <tr class="border-b border-zinc-800">
+            <td class="py-1.5 px-2 text-center font-bold text-green-400">${t.item}</td>
+            <td class="py-1.5 px-2">${escapeHtml(t.area)}</td>
+            <td class="py-1.5 px-2">${escapeHtml(t.subarea)}</td>
+            <td class="py-1.5 px-2">${escapeHtml(t.descripcion)} ${(t.fotos && t.fotos.length) ? `<div class="mt-1 flex flex-wrap gap-1">${t.fotos.map(f => `<span class="px-1.5 py-0.5 rounded bg-zinc-950 border border-green-700 text-[10px] font-mono text-green-400">${escapeHtml(f.code)}</span>`).join('')}</div>` : ''}</td>
+          </tr>
+        `).join('');
+
+        const workersHtml = (r.trabajadores || []).map(w => `
+          <tr class="border-b border-zinc-800">
+            <td class="py-1.5 px-2">${escapeHtml(w.rut)}</td>
+            <td class="py-1.5 px-2">${escapeHtml(w.nombre)}</td>
+            <td class="py-1.5 px-2">${escapeHtml(w.cargo)}</td>
+            <td class="py-1.5 px-2">${escapeHtml(w.turno)}</td>
+            <td class="py-1.5 px-2 text-center font-bold ${Number(w.horas) !== 11 ? 'text-rose-400' : 'text-green-400'}">${w.horas}h</td>
+          </tr>
+        `).join('');
+
+        const firmasHtml = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+              <span class="text-[11px] font-bold text-zinc-400 block mb-1">Firma Capataz</span>
+              ${r.firmaCapataz ? `<img src="${r.firmaCapataz}" alt="Firma Capataz" class="h-16 bg-black rounded border border-zinc-700 mb-1" />` : '<span class="text-xs text-zinc-500 block mb-1">Sin firma gráfica adjunta</span>'}
+              ${r.firmaCapatazAuth ? `<span class="text-[10px] font-semibold text-green-400">✓ ${escapeHtml(r.firmaCapatazAuth)}</span>` : ''}
+            </div>
+            <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+              <span class="text-[11px] font-bold text-zinc-400 block mb-1">Firma Supervisión</span>
+              ${r.firmaSupervisor ? `<img src="${r.firmaSupervisor}" alt="Firma Supervisor" class="h-16 bg-black rounded border border-zinc-700 mb-1" />` : '<span class="text-xs text-zinc-500 block mb-1">Pendiente de firma</span>'}
+              ${r.firmaSupervisorAuth ? `<span class="text-[10px] font-semibold text-green-400">✓ ${escapeHtml(r.firmaSupervisorAuth)}</span>` : ''}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('det-body').innerHTML = `
+          <div><strong class="text-white">Tareas Permanentes:</strong> ${(r.tareasPermanentes || []).map(escapeHtml).join(', ') || 'Ninguna'}</div>
+          <div>
+            <strong class="text-white block mb-1">Tabla de Tareas:</strong>
+            <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+              <table class="w-full text-left text-xs"><thead class="bg-zinc-950 text-zinc-300"><tr><th class="py-1.5 px-2">#</th><th class="py-1.5 px-2">Área</th><th class="py-1.5 px-2">Subárea</th><th class="py-1.5 px-2">Descripción</th></tr></thead><tbody>${tareasHtml}</tbody></table>
+            </div>
+          </div>
+          <div>
+            <strong class="text-white block mb-1">Personal en Terreno:</strong>
+            <div class="overflow-x-auto border border-zinc-800 rounded-xl">
+              <table class="w-full text-left text-xs"><thead class="bg-zinc-950 text-zinc-300"><tr><th class="py-1.5 px-2">RUT</th><th class="py-1.5 px-2">Nombre</th><th class="py-1.5 px-2">Cargo</th><th class="py-1.5 px-2">Turno</th><th class="py-1.5 px-2 text-center">Hrs</th></tr></thead><tbody>${workersHtml}</tbody></table>
+            </div>
+          </div>
+          <div><strong class="text-white">Novedades / Incidentes:</strong> ${escapeHtml(r.incidentes || 'Sin incidentes')}</div>
+          ${firmasHtml}
+        `;
+        document.getElementById('modal-detalle').classList.remove('hidden');
+      }
+
+      function exportCSV() {
+        const headers = ['ID_Reporte', 'Fecha', 'Proyecto', 'Rol', 'Responsable', 'Tareas_Permanentes', 'Cantidad_Tareas', 'Detalle_Tareas', 'Dotacion', 'Horas_Hombre_Total', 'Incidentes', 'Estado', 'Observacion_Supervisor'];
+        const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const rows = state.reports.map(r => {
+          const hh = (r.trabajadores || []).reduce((a, w) => a + Number(w.horas || 0), 0);
+          const det = (r.tareas || []).map(t => `${t.item}. [${t.area}/${t.subarea}] ${t.descripcion}`).join(' | ');
+          return [
+            r.id, r.fecha, r.proyecto, r.rol, r.responsable,
+            (r.tareasPermanentes || []).join('; '), (r.tareas || []).length, det,
+            (r.trabajadores || []).length, hh, r.incidentes, r.estado, r.observacionSupervisor
+          ].map(esc).join(',');
+        });
+        const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Reportes_Obras_Civiles_${TODAY_STR}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('CSV exportado correctamente.');
+      }
+
+      function switchTab(tabId) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.setAttribute('aria-selected', btn.dataset.tab === tabId ? 'true' : 'false'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== tabId));
+        if (tabId === 'tab-panel') renderPanel();
+        if (tabId === 'tab-historial') renderHistorial();
+        if (tabId === 'tab-admin') renderAdmin();
+      }
+
+      function getInitials(name) {
+        const parts = String(name || 'CAP').trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 0) return 'CAP';
+        return parts.map(p => p[0].toUpperCase()).join('').slice(0, 4);
+      }
+
+      function getDateCodeDDMMYY(dateStr) {
+        const parts = String(dateStr || TODAY_STR).split('-');
+        if (parts.length !== 3) return '281126';
+        return `${parts[2]}${parts[1]}${parts[0].slice(-2)}`;
+      }
+
+      function refreshTaskPhotoCodes() {
+        const ini = getInitials(document.getElementById('inp-responsable').value);
+        const dt = getDateCodeDDMMYY(document.getElementById('inp-fecha').value);
+        formTasks.forEach((t, tIdx) => {
+          if (Array.isArray(t.fotos)) {
+            t.fotos.forEach((f, fIdx) => {
+              f.code = `${ini}.${dt}.T${tIdx + 1}.${String(fIdx + 1).padStart(2, '0')}`;
+            });
+          }
+        });
+      }
+
+      function buildAppsScriptCode() {
+        const cfg = state.driveConfig || DEFAULT_DRIVE_CFG;
+        return `function doPost(e) {
+  var data = JSON.parse(e.postData.contents);
+  var ss = SpreadsheetApp.openById('${cfg.sheetId}');
+  var folder = DriveApp.getFolderById('${cfg.photosFolderId}');
+  var repSheet = ss.getSheetByName('Reportes_Diarios');
+  var taskSheet = ss.getSheetByName('Detalle_Tareas');
+  var photoSheet = ss.getSheetByName('Respaldos_Fotos');
+
+  var totalHH = (data.trabajadores || []).reduce(function(a, w){ return a + Number(w.horas || 0); }, 0);
+  repSheet.appendRow([
+    data.id, data.fecha, data.proyecto, data.rol, data.responsable,
+    (data.tareasPermanentes || []).join('; '), (data.tareas || []).length,
+    (data.trabajadores || []).length, totalHH, data.incidentes, data.estado, data.observacionSupervisor || ''
+  ]);
+
+  (data.tareas || []).forEach(function(t) {
+    var codes = [];
+    var links = [];
+    (t.fotos || []).forEach(function(f) {
+      var bytes = Utilities.base64Decode(f.dataUrl.split(',')[1]);
+      var blob = Utilities.newBlob(bytes, 'image/jpeg', f.code + '.jpg');
+      var file = folder.createFile(blob);
+      var url = file.getUrl();
+      codes.push(f.code);
+      links.push(url);
+      photoSheet.appendRow([f.code, data.id, data.fecha, data.responsable, t.item, t.area, t.subarea, f.code + '.jpg', '=HYPERLINK("' + url + '","' + f.code + '")']);
+    });
+    taskSheet.appendRow([data.id, data.fecha, data.proyecto, data.rol, data.responsable, t.item, t.area, t.subarea, t.descripcion, t.ht || 0, codes.join(', '), links.join(', ')]);
+  });
+
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, id: data.id })).setMimeType(ContentService.MimeType.JSON);
+}`;
+      }
+
+      function startDictation(idx) {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+          showToast('Tu navegador no soporta dictado por voz; puedes escribir directamente.', 'info');
+          return;
+        }
+        const rec = new SpeechRec();
+        rec.lang = 'es-CL';
+        rec.interimResults = false;
+        showToast('Escuchando dictado técnico...', 'info');
+        rec.onresult = (e) => {
+          const text = e.results[0][0].transcript;
+          formTasks[idx].descripcion = (formTasks[idx].descripcion ? formTasks[idx].descripcion + ' ' : '') + text;
+          renderTasksTable();
+        };
+        rec.onerror = () => showToast('No se pudo capturar el audio.', 'error');
+        rec.start();
+      }
+
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+      document.getElementById('sel-perfil-activo').addEventListener('change', (e) => {
+        activeProfile = e.target.value;
+        applyProfileUI();
+      });
+
+      document.getElementById('btn-fecha-hoy').addEventListener('click', () => {
+        document.getElementById('inp-fecha').value = TODAY_STR;
+        showToast('Fecha fijada en Hoy.');
+      });
+
+      document.getElementById('sel-tarea-permanente').addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (val && !formPermTasks.includes(val)) {
+          formPermTasks.push(val);
+          renderPermChips();
+        }
+        e.target.value = '';
+      });
+
+      document.getElementById('chips-tareas-permanentes').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-toggle-perm]');
+        if (!btn) return;
+        const val = btn.dataset.togglePerm;
+        if (formPermTasks.includes(val)) {
+          formPermTasks = formPermTasks.filter(x => x !== val);
+        } else {
+          formPermTasks.push(val);
+        }
+        renderPermChips();
+      });
+
+      document.getElementById('btn-repartir-11h').addEventListener('click', () => {
+        distribute11Hours();
+        showToast('11 horas repartidas entre las tareas.');
+      });
+
+      document.getElementById('btn-add-tarea').addEventListener('click', () => {
+        formTasks.push({ item: formTasks.length + 1, area: state.areas[0] || '', subarea: '', descripcion: '' });
+        renderTasksTable();
+      });
+
+      function handleTaskFieldChange(e) {
+        const idx = e.target.dataset.idx;
+        const field = e.target.dataset.taskField;
+        if (idx !== undefined && field) {
+          formTasks[idx][field] = field === 'ht' ? (parseFloat(e.target.value) || 0) : e.target.value;
+          if (field === 'ht') updateHTSum();
+        }
+      }
+      document.getElementById('tbody-tareas-form').addEventListener('input', handleTaskFieldChange);
+      document.getElementById('tbody-tareas-form').addEventListener('change', handleTaskFieldChange);
+
+      document.getElementById('tbody-tareas-form').addEventListener('change', (e) => {
+        const tIdx = e.target.dataset.taskPhotoIdx;
+        if (tIdx === undefined) return;
+        const idx = Number(tIdx);
+        const files = Array.from(e.target.files || []).slice(0, 4);
+        if (!Array.isArray(formTasks[idx].fotos)) formTasks[idx].fotos = [];
+        files.forEach(file => {
+          const reader = new FileReader();
+          reader.onload = ev => {
+            if (ev.target && ev.target.result) {
+              formTasks[idx].fotos.push({ code: '', dataUrl: ev.target.result });
+              refreshTaskPhotoCodes();
+              renderTasksTable();
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+
+      document.getElementById('tbody-tareas-form').addEventListener('click', (e) => {
+        const delPhotoBtn = e.target.closest('[data-del-task-photo]');
+        if (delPhotoBtn) {
+          const [tIdx, fIdx] = delPhotoBtn.dataset.delTaskPhoto.split(':').map(Number);
+          if (formTasks[tIdx] && Array.isArray(formTasks[tIdx].fotos)) {
+            formTasks[tIdx].fotos.splice(fIdx, 1);
+            refreshTaskPhotoCodes();
+            renderTasksTable();
+          }
+          return;
+        }
+        const delBtn = e.target.closest('[data-del-task]');
+        if (delBtn) {
+          const idx = Number(delBtn.dataset.delTask);
+          if (formTasks.length > 1) {
+            formTasks.splice(idx, 1);
+            formTasks.forEach((t, i) => t.item = i + 1);
+            refreshTaskPhotoCodes();
+            renderTasksTable();
+          }
+          return;
+        }
+        const micBtn = e.target.closest('[data-dictate-idx]');
+        if (micBtn) startDictation(Number(micBtn.dataset.dictateIdx));
+      });
+
+      document.getElementById('sel-trabajador-maestro').addEventListener('change', (e) => {
+        const key = e.target.value;
+        if (!key) return;
+        const w = state.masterWorkers.find(x => (x.rut || x.nombre) === key);
+        if (w) {
+          if (formWorkers.some(fw => fw.rut === w.rut)) {
+            showToast('Este trabajador ya está en la tabla.', 'info');
+          } else {
+            formWorkers.push({ rut: w.rut, nombre: w.nombre, cargo: w.cargo, turno: w.turno, horas: w.horasBase || 11 });
+            renderWorkersTable();
+          }
+        }
+        e.target.value = '';
+      });
+
+      document.getElementById('btn-cargar-ultima-cuadrilla').addEventListener('click', () => {
+        const currentRol = document.getElementById('inp-rol').value;
+        const lastRep = state.reports.find(r => r.rol === currentRol && Array.isArray(r.trabajadores) && r.trabajadores.length > 0)
+          || state.reports.find(r => Array.isArray(r.trabajadores) && r.trabajadores.length > 0);
+        if (!lastRep) {
+          showToast('No hay reportes previos con personal para copiar.', 'info');
+          return;
+        }
+        formWorkers = lastRep.trabajadores.map(w => ({ ...w }));
+        renderWorkersTable();
+        showToast(`Se cargaron ${formWorkers.length} trabajadores de ${lastRep.id}.`);
+      });
+
+      document.getElementById('btn-add-trabajador-manual').addEventListener('click', () => {
+        formWorkers.push({ rut: '', nombre: '', cargo: '', turno: 'Turno A (7x7)', horas: 11 });
+        renderWorkersTable();
+      });
+
+      document.getElementById('tbody-trabajadores-form').addEventListener('input', (e) => {
+        const idx = e.target.dataset.idx;
+        const field = e.target.dataset.workerField;
+        if (idx !== undefined && field) {
+          formWorkers[idx][field] = field === 'horas' ? Number(e.target.value || 0) : e.target.value;
+          const totalHH = formWorkers.reduce((acc, w) => acc + Number(w.horas || 0), 0);
+          document.getElementById('lbl-total-hh-form').textContent = totalHH;
+        }
+      });
+
+      document.getElementById('tbody-trabajadores-form').addEventListener('click', (e) => {
+        const del = e.target.closest('[data-del-worker]');
+        if (!del) return;
+        formWorkers.splice(Number(del.dataset.delWorker), 1);
+        renderWorkersTable();
+      });
+
+
+
+      document.getElementById('btn-limpiar-form').addEventListener('click', () => {
+        formTasks = [{ item: 1, area: state.areas[0] || '', subarea: '', descripcion: '' }];
+        formWorkers = [];
+        formPermTasks = [];
+        pendingPhotos = [];
+        document.getElementById('inp-incidentes').value = '';
+        document.getElementById('inp-codigo-capataz').value = '';
+        renderPermChips();
+        renderTasksTable();
+        renderWorkersTable();
+      });
+
+      document.getElementById('form-reporte').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const enteredCode = (document.getElementById('inp-codigo-capataz').value || '').trim();
+        const selectedRol = document.getElementById('inp-rol').value;
+        const repDate = document.getElementById('inp-fecha').value || TODAY_STR;
+        const dailyForDate = (state.dailyCodes || []).filter(d => d.fecha === repDate);
+        const dailyCapMatches = dailyForDate.filter(d => !d.responsable.toUpperCase().includes('SUPERVISOR'));
+        const staticCapCodes = (state.authCodes || []).filter(a => a.perfil === selectedRol || a.perfil === 'Administrador').map(a => a.codigo);
+        const matchedDailyCap = dailyCapMatches.find(d => d.codigo === enteredCode);
+        const isStaticValid = dailyCapMatches.length === 0 && staticCapCodes.includes(enteredCode);
+        const isAdminStatic = (state.authCodes || []).some(a => a.perfil === 'Administrador' && a.codigo === enteredCode);
+        if (!enteredCode || (!matchedDailyCap && !isStaticValid && !isAdminStatic)) {
+          showToast('Código de firma incorrecto para esta fecha/cuadrilla (revisa Administración).', 'error');
+          return;
+        }
+        const capAuthLabel = matchedDailyCap ? `${matchedDailyCap.responsable} · ${repDate}` : `${selectedRol} · ${repDate}`;
+        const htSum = Math.round(formTasks.reduce((a, t) => a + (parseFloat(t.ht) || 0), 0) * 100) / 100;
+        if (htSum === 0 && formTasks.length > 0) {
+          distribute11Hours();
+        }
+        const nextId = `REP-${String(state.reports.length + 1).padStart(3, '0')}`;
+        const newRep = {
+          id: nextId,
+          fecha: document.getElementById('inp-fecha').value || TODAY_STR,
+          proyecto: document.getElementById('inp-proyecto').value,
+          rol: document.getElementById('inp-rol').value,
+          responsable: document.getElementById('inp-responsable').value.trim(),
+          tareasPermanentes: [...formPermTasks],
+          tareas: formTasks.map((t, i) => ({ ...t, item: i + 1 })),
+          trabajadores: [...formWorkers],
+          incidentes: document.getElementById('inp-incidentes').value.trim() || 'Sin incidentes',
+          fotosUrl: '',
+          fotosLocal: [...pendingPhotos],
+          firmaCapataz: '',
+          firmaCapatazAuth: `Verificado (${capAuthLabel})`,
+          firmaSupervisor: '',
+          firmaSupervisorAuth: '',
+          observacionSupervisor: '',
+          estado: 'Pendiente'
+        };
+        state.reports.unshift(newRep);
+        saveState();
+        updateBadges();
+        document.getElementById('btn-limpiar-form').click();
+        showToast(`Reporte ${nextId} registrado localmente.`);
+        const webUrl = state.driveConfig && state.driveConfig.webAppUrl;
+        if (webUrl && webUrl.startsWith('https://')) {
+          try {
+            fetch(webUrl, { method: 'POST', mode: 'no-cors', body: JSON.stringify(newRep) })
+              .then(() => showToast(`Reporte ${nextId} enviado a Google Sheets.`, 'info'))
+              .catch(() => {});
+          } catch (err) {}
+        }
+      });
+
+      document.getElementById('lista-reportes').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-open-detail]');
+        if (btn) openDetailModal(btn.dataset.openDetail);
+      });
+
+      document.getElementById('btn-cerrar-detalle').addEventListener('click', () => document.getElementById('modal-detalle').classList.add('hidden'));
+
+      document.getElementById('btn-det-guardar-validacion').addEventListener('click', () => {
+        const idx = state.reports.findIndex(r => r.id === currentDetailId);
+        if (idx === -1) return;
+        const supCode = (document.getElementById('inp-codigo-sup').value || '').trim();
+        const repDate = state.reports[idx].fecha;
+        const dailySupMatches = (state.dailyCodes || []).filter(d => d.fecha === repDate && d.responsable.toUpperCase().includes('SUPERVISOR'));
+        const matchedDailySup = dailySupMatches.find(d => d.codigo === supCode);
+        const validSupEntries = (state.authCodes || []).filter(a => a.perfil === 'Supervisor' || a.perfil === 'Administrador');
+        const matchedStaticSup = validSupEntries.find(a => a.codigo === supCode);
+        const allowStaticSup = dailySupMatches.length === 0 ? matchedStaticSup : validSupEntries.find(a => a.perfil === 'Administrador' && a.codigo === supCode);
+        const finalSupMatch = matchedDailySup || allowStaticSup;
+        if (!supCode || !finalSupMatch) {
+          showToast('Código de Supervisor/Admin incorrecto para la fecha del reporte.', 'error');
+          return;
+        }
+        state.reports[idx].estado = 'Validado';
+        state.reports[idx].firmaSupervisorAuth = `Verificado (${finalSupMatch.responsable || finalSupMatch.usuario} · ${repDate})`;
+        state.reports[idx].observacionSupervisor = document.getElementById('det-observacion-sup').value.trim();
+        saveState();
+        updateBadges();
+        renderHistorial();
+        renderPanel();
+        document.getElementById('modal-detalle').classList.add('hidden');
+        showToast(`Reporte ${currentDetailId} validado con firma.`);
+      });
+
+      document.getElementById('btn-det-eliminar').addEventListener('click', () => {
+        const targetId = currentDetailId;
+        document.getElementById('conf-title').textContent = 'Eliminar reporte';
+        document.getElementById('conf-msg').textContent = `¿Eliminar ${targetId} de forma permanente?`;
+        confirmCallback = () => {
+          state.reports = state.reports.filter(r => r.id !== targetId);
+          saveState();
+          updateBadges();
+          renderHistorial();
+          renderPanel();
+          document.getElementById('modal-detalle').classList.add('hidden');
+          showToast(`Reporte ${targetId} eliminado.`, 'info');
+        };
+        document.getElementById('modal-confirm').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-generar-turno').addEventListener('click', () => {
+        const isParcial = activeProfile === 'Supervisor';
+        document.getElementById('turno-badge').textContent = isParcial ? 'REPORTE PARCIAL EN TIEMPO REAL (SUPERVISOR)' : 'COMPILADO DE TURNO 12–14 DÍAS (ADMINISTRADOR)';
+        const proj = document.getElementById('sel-panel-proyecto').value;
+        const list = proj === 'ALL' ? state.reports : state.reports.filter(r => r.proyecto === proj);
+        const totalHH = list.reduce((a, r) => a + (r.trabajadores || []).reduce((s, w) => s + Number(w.horas || 0), 0), 0);
+        const totalTareas = list.reduce((a, r) => a + (r.tareas || []).length, 0);
+
+        document.getElementById('turno-body').innerHTML = `
+          <div class="grid grid-cols-3 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-center">
+            <div><span class="text-zinc-400 block text-[11px]">Reportes Incluidos</span><strong class="text-white">${list.length}</strong></div>
+            <div><span class="text-zinc-400 block text-[11px]">Tareas Ejecutadas</span><strong class="text-white">${totalTareas}</strong></div>
+            <div><span class="text-zinc-400 block text-[11px]">Total Horas-Hombre</span><strong class="text-green-400">${totalHH} HH</strong></div>
+          </div>
+          <div class="space-y-2">
+            ${list.map(r => `<div class="p-3 rounded-xl border border-zinc-800 bg-zinc-950"><strong class="text-white">${escapeHtml(r.fecha)} · ${escapeHtml(r.rol)}</strong> (${escapeHtml(r.proyecto)}) — ${(r.tareas || []).map(t => escapeHtml(t.descripcion)).join(' / ')}</div>`).join('')}
+          </div>
+        `;
+        document.getElementById('modal-turno').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-cerrar-turno').addEventListener('click', () => document.getElementById('modal-turno').classList.add('hidden'));
+      document.getElementById('btn-turno-cerrar2').addEventListener('click', () => document.getElementById('modal-turno').classList.add('hidden'));
+      document.getElementById('btn-turno-csv').addEventListener('click', exportCSV);
+
+      document.getElementById('inp-rol').addEventListener('change', syncRoleSelection);
+
+      document.getElementById('chk-cuarto-capataz').addEventListener('change', (e) => {
+        state.enableFourthCapataz = e.target.checked;
+        const roles = getActiveRoles();
+        const hasFourth = roles.some(r => r.rol.toLowerCase().includes('capataz 4') || r.rol.toLowerCase().includes('tentativo'));
+        if (state.enableFourthCapataz && !hasFourth) {
+          roles.push({ rol: 'Capataz 4 - Tentativo', responsable: 'Por asignar', limite: '18:00' });
+        } else if (!state.enableFourthCapataz && roles.length > 1) {
+          state.roles = roles.filter(r => !(r.rol.toLowerCase().includes('capataz 4') || r.rol.toLowerCase().includes('tentativo')));
+        }
+        saveState();
+        populateSelectors();
+        renderAdmin();
+        showToast(state.enableFourthCapataz ? '4° Capataz habilitado.' : '4° Capataz ocultado.', 'info');
+      });
+
+      document.getElementById('btn-add-rol').addEventListener('click', () => {
+        const inp = document.getElementById('inp-nuevo-rol');
+        const inpResp = document.getElementById('inp-nuevo-responsable');
+        const lim = document.getElementById('inp-nuevo-limite').value || '18:00';
+        const val = inp.value.trim();
+        const respVal = inpResp.value.trim();
+        if (!val) return;
+        const roles = getActiveRoles();
+        if (roles.some(r => r.rol.toLowerCase() === val.toLowerCase())) {
+          showToast('Esa cuadrilla ya existe.', 'info');
+          return;
+        }
+        roles.push({ rol: val, responsable: respVal, limite: lim });
+        saveState();
+        populateSelectors();
+        renderAdmin();
+        inp.value = '';
+        inpResp.value = '';
+        showToast('Cuadrilla y capataz agregados.');
+      });
+
+      function commitAdminRolesFromInputs() {
+        const roles = getActiveRoles();
+        document.querySelectorAll('[data-edit-rol-name]').forEach(el => {
+          const idx = Number(el.dataset.editRolName);
+          if (roles[idx] && el.value.trim()) roles[idx].rol = el.value.trim();
+        });
+        document.querySelectorAll('[data-edit-rol-resp]').forEach(el => {
+          const idx = Number(el.dataset.editRolResp);
+          if (roles[idx]) roles[idx].responsable = el.value.trim();
+        });
+        document.querySelectorAll('[data-edit-rol-limite]').forEach(el => {
+          const idx = Number(el.dataset.editRolLimite);
+          if (roles[idx]) roles[idx].limite = el.value || '18:00';
+        });
+        saveState();
+        populateSelectors();
+      }
+
+      document.getElementById('lista-admin-roles').addEventListener('change', () => {
+        commitAdminRolesFromInputs();
+      });
+
+      document.getElementById('btn-guardar-admin').addEventListener('click', () => {
+        commitAdminRolesFromInputs();
+        renderAdmin();
+        showToast('Cambios guardados correctamente.');
+      });
+
+      document.getElementById('lista-admin-roles').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-rol]');
+        if (!btn) return;
+        const roles = getActiveRoles();
+        if (roles.length <= 1) {
+          showToast('Debe quedar al menos una cuadrilla activa.', 'info');
+          return;
+        }
+        roles.splice(Number(btn.dataset.delRol), 1);
+        saveState();
+        populateSelectors();
+        renderAdmin();
+        showToast('Cuadrilla eliminada.', 'info');
+      });
+
+      document.getElementById('btn-add-proyecto').addEventListener('click', () => {
+        const inp = document.getElementById('inp-nuevo-proyecto');
+        const val = inp.value.trim();
+        if (val && !state.projects.includes(val)) {
+          state.projects.push(val);
+          saveState();
+          populateSelectors();
+          renderAdmin();
+          inp.value = '';
+        }
+      });
+
+      document.getElementById('lista-admin-proyectos').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-proj]');
+        if (!btn || state.projects.length <= 1) return;
+        state.projects.splice(Number(btn.dataset.delProj), 1);
+        saveState();
+        populateSelectors();
+        renderAdmin();
+      });
+
+      document.getElementById('btn-add-permanente').addEventListener('click', () => {
+        const inp = document.getElementById('inp-nueva-permanente');
+        const val = inp.value.trim();
+        if (val && !state.permanentTasks.includes(val)) {
+          state.permanentTasks.push(val);
+          saveState();
+          populateSelectors();
+          renderPermChips();
+          renderAdmin();
+          inp.value = '';
+        }
+      });
+
+      document.getElementById('lista-admin-permanentes').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-perm]');
+        if (!btn) return;
+        state.permanentTasks.splice(Number(btn.dataset.delPerm), 1);
+        saveState();
+        populateSelectors();
+        renderPermChips();
+        renderAdmin();
+      });
+
+      document.getElementById('btn-add-area').addEventListener('click', () => {
+        const inp = document.getElementById('inp-nueva-area');
+        const val = inp.value.trim();
+        if (!val) return;
+        if (!Array.isArray(state.areas)) state.areas = [];
+        if (!state.areas.includes(val)) {
+          state.areas.push(val);
+          saveState();
+          renderAdmin();
+          renderTasksTable();
+          inp.value = '';
+          showToast('Área agregada a la lista desplegable.');
+        }
+      });
+
+      document.getElementById('lista-admin-areas').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-area]');
+        if (!btn || (state.areas || []).length <= 1) return;
+        state.areas.splice(Number(btn.dataset.delArea), 1);
+        saveState();
+        renderAdmin();
+        renderTasksTable();
+      });
+
+      document.getElementById('btn-det-export-xlsx').addEventListener('click', () => {
+        const r = state.reports.find(x => x.id === currentDetailId);
+        if (!r) return;
+        if (typeof XLSX === 'undefined') {
+          showToast('Librería Excel aún cargando, intenta en un segundo.', 'info');
+          return;
+        }
+        const tasks = r.tareas || [];
+        const workers = r.trabajadores || [];
+        const actCols = Array.from({ length: 12 }, (_, i) => String(i + 1));
+
+        // Sheet 1: PERSONAL MANO DE OBRA + Horas por actividad realizada (1..12 HT)
+        const aoa1 = [
+          ['REPORTE DIARIO DE FAENA', '', r.proyecto, '', 'FECHA:', r.fecha, 'CUADRILLA:', r.rol],
+          [],
+          ['Ítem', 'Rut', 'Nombre', 'Categoría', 'Turno', 'HH Gastadas', ...actCols, 'TOTAL H']
+        ];
+
+        workers.forEach((w, idx) => {
+          const workerTotal = Number(w.horas || 11);
+          const taskHtSum = tasks.reduce((a, t) => a + (Number(t.ht) || 0), 0);
+          const htRow = actCols.map((_, tIdx) => {
+            const t = tasks[tIdx];
+            if (!t) return '';
+            if (taskHtSum > 0) {
+              const rawVal = ((Number(t.ht) || 0) / taskHtSum) * workerTotal;
+              return Math.round(rawVal * 100) / 100;
+            }
+            return tasks.length > 0 ? Math.round((workerTotal / tasks.length) * 100) / 100 : '';
+          });
+          const htSum = htRow.reduce((a, v) => a + (Number(v) || 0), 0);
+          aoa1.push([
+            idx + 1,
+            w.rut || '',
+            (w.nombre || '').toUpperCase(),
+            (w.cargo || '').toUpperCase(),
+            w.turno || 'A',
+            workerTotal,
+            ...htRow,
+            htSum > 0 ? htSum : workerTotal
+          ]);
+        });
+
+        aoa1.push([]);
+        aoa1.push(['', 'Capataz:', r.responsable || '', '', 'Supervisor:', r.observacionSupervisor ? 'Validado' : 'Pendiente', '', 'Jefe Faena / Gerente Construcción:', 'Firma: _______________']);
+
+        // Sheet 2: Actividades (1..12)
+        const aoa2 = [
+          ['Ítem', 'Área', 'Subárea', 'Descripción de Actividades Realizadas', 'HT (hrs)']
+        ];
+        tasks.forEach((t, i) => {
+          aoa2.push([i + 1, t.area || '', t.subarea || '', t.descripcion || '', t.ht || 0]);
+        });
+
+        const wb = XLSX.utils.book_new();
+        const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
+        const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
+        XLSX.utils.book_append_sheet(wb, ws1, 'Mano_de_Obra_HT');
+        XLSX.utils.book_append_sheet(wb, ws2, 'Actividades');
+        XLSX.writeFile(wb, `Planilla_Oficial_${r.id}_${r.fecha}.xlsx`);
+        showToast(`Planilla Oficial ${r.id} descargada en Excel.`);
+      });
+
+      document.getElementById('form-nuevo-trabajador').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.masterWorkers.push({
+          rut: document.getElementById('adm-rut').value.trim(),
+          nombre: document.getElementById('adm-nombre').value.trim(),
+          cargo: document.getElementById('adm-cargo').value.trim(),
+          turno: document.getElementById('adm-turno').value.trim(),
+          horasBase: 11
+        });
+        saveState();
+        populateSelectors();
+        renderAdmin();
+        e.target.reset();
+        document.getElementById('adm-turno').value = 'Turno A (7x7)';
+        showToast('Trabajador agregado a Lista Maestra.');
+      });
+
+      document.getElementById('tbody-admin-trabajadores').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del-master-worker]');
+        if (!btn) return;
+        state.masterWorkers.splice(Number(btn.dataset.delMasterWorker), 1);
+        saveState();
+        populateSelectors();
+        renderAdmin();
+      });
+
+      function normalizeHeader(h) {
+        return String(h || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim();
+      }
+
+      function importWorkersFromRows(rows, replaceAll) {
+        if (!Array.isArray(rows) || rows.length === 0) {
+          showToast('No se encontraron filas válidas.', 'error');
+          return;
+        }
+        // Detect header row
+        let startIdx = 0;
+        let colMap = { rut: 0, nombre: 1, cargo: 2, turno: 3, horas: 4 };
+        const firstRow = rows[0].map(normalizeHeader);
+        const hasHeader = firstRow.some(c => c.includes('rut') || c.includes('nombre') || c.includes('cargo') || c.includes('trabajador'));
+        if (hasHeader) {
+          startIdx = 1;
+          colMap = { rut: -1, nombre: -1, cargo: -1, turno: -1, horas: -1 };
+          firstRow.forEach((h, i) => {
+            if (h.includes('rut') || h.includes('dni') || h.includes('run')) colMap.rut = i;
+            else if (h.includes('nombre') || h.includes('trabajador')) colMap.nombre = i;
+            else if (h.includes('cargo') || h.includes('puesto') || h.includes('especialidad')) colMap.cargo = i;
+            else if (h.includes('turno') || h.includes('jornada')) colMap.turno = i;
+            else if (h.includes('hora')) colMap.horas = i;
+          });
+        }
+
+        const imported = [];
+        for (let i = startIdx; i < rows.length; i++) {
+          const r = rows[i];
+          if (!r || r.every(c => !String(c || '').trim())) continue;
+          const nombre = colMap.nombre >= 0 ? String(r[colMap.nombre] || '').trim() : '';
+          const rut = colMap.rut >= 0 ? String(r[colMap.rut] || '').trim() : '';
+          if (!nombre && !rut) continue;
+          const cargo = colMap.cargo >= 0 ? String(r[colMap.cargo] || '').trim() : 'Sin cargo';
+          const turno = colMap.turno >= 0 ? (String(r[colMap.turno] || '').trim() || 'Turno A (7x7)') : 'Turno A (7x7)';
+          const rawHrs = colMap.horas >= 0 ? parseFloat(r[colMap.horas]) : 11;
+          const horasBase = !isNaN(rawHrs) && rawHrs > 0 ? rawHrs : 11;
+          imported.push({ rut: rut || 'S/R', nombre: nombre || rut, cargo, turno, horasBase });
+        }
+
+        if (imported.length === 0) {
+          showToast('No se detectaron trabajadores válidos (revisa columnas RUT/Nombre).', 'error');
+          return;
+        }
+
+        if (replaceAll) {
+          state.masterWorkers = imported;
+        } else {
+          imported.forEach(nw => {
+            const idx = state.masterWorkers.findIndex(ew => (nw.rut !== 'S/R' && ew.rut === nw.rut) || ew.nombre.toLowerCase() === nw.nombre.toLowerCase());
+            if (idx >= 0) state.masterWorkers[idx] = nw;
+            else state.masterWorkers.push(nw);
+          });
+        }
+
+        saveState();
+        populateSelectors();
+        renderAdmin();
+        showToast(`${imported.length} trabajador(es) cargados a la Lista Maestra.`);
+      }
+
+      document.getElementById('inp-import-excel').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (typeof XLSX === 'undefined') {
+          showToast('Cargando librería de Excel, intenta nuevamente en un segundo.', 'info');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const data = new Uint8Array(ev.target.result);
+            const wb = XLSX.read(data, { type: 'array' });
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+            importWorkersFromRows(rows, false);
+          } catch (err) {
+            showToast('No se pudo leer el archivo Excel/CSV.', 'error');
+          }
+          e.target.value = '';
+        };
+        reader.readAsArrayBuffer(file);
+      });
+
+      document.getElementById('btn-open-paste-sheet').addEventListener('click', () => {
+        document.getElementById('modal-paste-sheet').classList.remove('hidden');
+      });
+      document.getElementById('btn-cerrar-paste').addEventListener('click', () => {
+        document.getElementById('modal-paste-sheet').classList.add('hidden');
+      });
+      document.getElementById('btn-cancel-paste').addEventListener('click', () => {
+        document.getElementById('modal-paste-sheet').classList.add('hidden');
+      });
+      document.getElementById('btn-confirm-paste').addEventListener('click', () => {
+        const raw = document.getElementById('txt-paste-sheet').value.trim();
+        if (!raw) return;
+        const sep = raw.includes('\t') ? '\t' : raw.includes(';') ? ';' : ',';
+        const rows = raw.split(/\r?\n/).map(line => line.split(sep));
+        const replaceAll = document.getElementById('chk-replace-workers').checked;
+        importWorkersFromRows(rows, replaceAll);
+        document.getElementById('txt-paste-sheet').value = '';
+        document.getElementById('modal-paste-sheet').classList.add('hidden');
+      });
+
+      document.getElementById('btn-regen-all-codes').addEventListener('click', () => {
+        state.authCodes.forEach(ac => { ac.codigo = generate8CharCode(); });
+        saveState();
+        renderAdmin();
+        showToast('Todos los códigos de 8 caracteres fueron regenerados.');
+      });
+
+      document.getElementById('tbody-auth-codes').addEventListener('change', (e) => {
+        if (e.target.dataset.authUser !== undefined) {
+          const idx = Number(e.target.dataset.authUser);
+          if (state.authCodes[idx]) state.authCodes[idx].usuario = e.target.value.trim();
+          saveState();
+        } else if (e.target.dataset.authCode !== undefined) {
+          const idx = Number(e.target.dataset.authCode);
+          if (state.authCodes[idx]) state.authCodes[idx].codigo = e.target.value.trim();
+          saveState();
+        }
+      });
+
+      document.getElementById('tbody-auth-codes').addEventListener('click', (e) => {
+        const regenBtn = e.target.closest('[data-regen-code]');
+        if (regenBtn) {
+          const idx = Number(regenBtn.dataset.regenCode);
+          if (state.authCodes[idx]) {
+            state.authCodes[idx].codigo = generate8CharCode();
+            saveState();
+            renderAdmin();
+            showToast(`Nuevo código generado para ${state.authCodes[idx].perfil}.`);
+          }
+          return;
+        }
+        const waBtn = e.target.closest('[data-copy-wa]');
+        if (waBtn) {
+          const idx = Number(waBtn.dataset.copyWa);
+          const ac = state.authCodes[idx];
+          if (!ac) return;
+          const msg = `Hola ${ac.usuario}, tu código personal de firma para la App de Reportabilidad (${ac.perfil}) es: ${ac.codigo} (no lo compartas).`;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(msg).then(() => showToast('Mensaje para WhatsApp copiado.')).catch(() => {});
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = msg;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Mensaje para WhatsApp copiado.');
+          }
+        }
+      });
+
+      document.getElementById('btn-gen-daily-codes').addEventListener('click', () => {
+        const startStr = document.getElementById('inp-daily-start').value || TODAY_STR;
+        const days = Number(document.getElementById('sel-daily-days').value || 14);
+        const rolesCount = Math.max(getActiveRoles().length, 4);
+        const respNames = ['SUPERVISOR 1', 'SUPERVISOR 2'];
+        for (let c = 1; c <= rolesCount; c++) respNames.push(`CAPATAZ ${c}`);
+
+        const parts = startStr.split('-').map(Number);
+        const startDate = new Date(parts[0], parts[1] - 1, parts[2]);
+        const generated = [];
+        for (let d = 0; d < days; d++) {
+          const cur = new Date(startDate);
+          cur.setDate(startDate.getDate() + d);
+          const yyyy = cur.getFullYear();
+          const mm = String(cur.getMonth() + 1).padStart(2, '0');
+          const dd = String(cur.getDate()).padStart(2, '0');
+          const iso = `${yyyy}-${mm}-${dd}`;
+          respNames.forEach(resp => {
+            generated.push({ fecha: iso, responsable: resp, codigo: generate8CharCode() });
+          });
+        }
+        state.dailyCodes = generated;
+        saveState();
+        renderAdmin();
+        showToast(`Se generaron ${generated.length} claves diarias (${days} días).`);
+      });
+
+      document.getElementById('tbody-daily-codes').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-copy-daily-wa]');
+        if (!btn) return;
+        const dc = state.dailyCodes[Number(btn.dataset.copyDailyWa)];
+        if (!dc) return;
+        const p = dc.fecha.split('-');
+        const dStr = p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : dc.fecha;
+        const msg = `Hola ${dc.responsable}, tu firma digital para el día ${dStr} es: ${dc.codigo} (uso único e intransferible).`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(msg).then(() => showToast('Clave diaria copiada para WhatsApp.')).catch(() => {});
+        }
+      });
+
+      document.getElementById('btn-open-paste-daily').addEventListener('click', () => {
+        document.getElementById('modal-paste-daily').classList.remove('hidden');
+      });
+      document.getElementById('btn-cerrar-paste-daily').addEventListener('click', () => document.getElementById('modal-paste-daily').classList.add('hidden'));
+      document.getElementById('btn-cancel-paste-daily').addEventListener('click', () => document.getElementById('modal-paste-daily').classList.add('hidden'));
+
+      document.getElementById('btn-confirm-paste-daily').addEventListener('click', () => {
+        const raw = document.getElementById('txt-paste-daily').value.trim();
+        if (!raw) return;
+        const sep = raw.includes('\t') ? '\t' : raw.includes(';') ? ';' : ',';
+        const lines = raw.split(/\r?\n/).map(l => l.split(sep));
+        let lastFecha = TODAY_STR;
+        const parsedList = [];
+        lines.forEach(cols => {
+          if (cols.length < 2) return;
+          const c0 = String(cols[0] || '').trim();
+          const c1 = String(cols[1] || '').trim();
+          const c2 = String(cols[2] || '').trim();
+          if (c0.toUpperCase() === 'FECHA') return;
+          if (c0) {
+            const dmy = c0.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+            lastFecha = dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : c0;
+          }
+          if (c1 && c2) {
+            parsedList.push({ fecha: lastFecha, responsable: c1, codigo: c2 });
+          }
+        });
+        if (parsedList.length > 0) {
+          state.dailyCodes = parsedList;
+          saveState();
+          renderAdmin();
+          document.getElementById('txt-paste-daily').value = '';
+          document.getElementById('modal-paste-daily').classList.add('hidden');
+          showToast(`${parsedList.length} claves diarias cargadas.`);
+        } else {
+          showToast('No se detectaron claves válidas.', 'error');
+        }
+      });
+
+      document.getElementById('btn-export-daily-xlsx').addEventListener('click', () => {
+        if (typeof XLSX === 'undefined' || !state.dailyCodes || state.dailyCodes.length === 0) {
+          showToast('Genera o carga claves diarias primero.', 'info');
+          return;
+        }
+        const aoa = [['FECHA', 'RESPONSABLE', 'FIRMA DIGITAL']];
+        state.dailyCodes.forEach(dc => {
+          const p = String(dc.fecha || '').split('-');
+          const dStr = p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : dc.fecha;
+          aoa.push([dStr, dc.responsable, dc.codigo]);
+        });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Claves_Diarias');
+        XLSX.writeFile(wb, `Claves_Firma_Digital_${TODAY_STR}.xlsx`);
+        showToast('Excel de claves diarias descargado.');
+      });
+
+      document.getElementById('btn-save-drive-cfg').addEventListener('click', () => {
+        state.driveConfig = {
+          rootFolderId: DEFAULT_DRIVE_CFG.rootFolderId,
+          photosFolderId: document.getElementById('adm-drive-fotos-id').value.trim() || DEFAULT_DRIVE_CFG.photosFolderId,
+          sheetId: document.getElementById('adm-sheet-id').value.trim() || DEFAULT_DRIVE_CFG.sheetId,
+          webAppUrl: document.getElementById('adm-webapp-url').value.trim()
+        };
+        saveState();
+        showToast('Vínculos de Google Drive y Planilla guardados.');
+      });
+
+      document.getElementById('btn-copy-apps-script').addEventListener('click', () => {
+        const code = buildAppsScriptCode();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(() => showToast('Código Apps Script copiado al portapapeles.')).catch(() => {
+            const ta = document.createElement('textarea');
+            ta.value = code;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Código Apps Script copiado.');
+          });
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = code;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('Código Apps Script copiado.');
+        }
+      });
+
+      document.getElementById('btn-reset-demo').addEventListener('click', () => {
+        document.getElementById('conf-title').textContent = 'Restaurar datos iniciales';
+        document.getElementById('conf-msg').textContent = 'Se restablecerán los datos base de ejemplo.';
+        confirmCallback = () => {
+          state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+          saveState();
+          populateSelectors();
+          renderPermChips();
+          renderAdmin();
+          updateBadges();
+          renderPanel();
+          renderHistorial();
+          showToast('Datos restaurados.', 'info');
+        };
+        document.getElementById('modal-confirm').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-conf-cancel').addEventListener('click', () => document.getElementById('modal-confirm').classList.add('hidden'));
+      document.getElementById('btn-conf-ok').addEventListener('click', () => {
+        if (typeof confirmCallback === 'function') confirmCallback();
+        document.getElementById('modal-confirm').classList.add('hidden');
+      });
+
+      document.getElementById('sel-panel-proyecto').addEventListener('change', renderPanel);
+      document.getElementById('inp-buscar').addEventListener('input', renderHistorial);
+      document.getElementById('sel-filtro-rol').addEventListener('change', renderHistorial);
+      document.getElementById('sel-filtro-estado').addEventListener('change', renderHistorial);
+      document.getElementById('btn-export-csv-top').addEventListener('click', exportCSV);
+      document.getElementById('btn-export-csv-hist').addEventListener('click', exportCSV);
+
+      document.getElementById('inp-fecha').value = TODAY_STR;
+      populateSelectors();
+      renderPermChips();
+      renderTasksTable();
+      renderWorkersTable();
+      applyProfileUI();
+      updateBadges();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    })();
+  </script>
+  <datalist id="datalist-areas">
+    <option value="Sector Norte"></option>
+    <option value="Sector Sur"></option>
+    <option value="Edificio Administrativo"></option>
+    <option value="Toda la Faena"></option>
+    <option value="Patio de Acopio"></option>
+  </datalist>
+</body>
+</html>
