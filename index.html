@@ -606,10 +606,20 @@
             <h2 class="text-base font-bold text-white">Conexión Google Drive y Base de Datos</h2>
             <p class="text-xs text-zinc-400">Enlaces vinculados a tu carpeta 00. APP para sincronizar reportes y fotos (<span class="text-green-400 font-semibold">INICIALES.DDMMAA.T1.01</span>).</p>
           </div>
-          <button id="btn-copy-apps-script" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer self-start sm:self-auto">
-            <i data-lucide="code-2" class="w-4 h-4"></i>
-            <span>Copiar Código Apps Script</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-sync-cloud-pull" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold cursor-pointer">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-green-400"></i>
+              <span>Leer desde Sheets</span>
+            </button>
+            <button id="btn-sync-cloud-push" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-green-600 text-green-400 hover:bg-green-950 text-xs font-bold cursor-pointer">
+              <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+              <span>Subir Listas a Sheets</span>
+            </button>
+            <button id="btn-copy-apps-script" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">
+              <i data-lucide="code-2" class="w-4 h-4"></i>
+              <span>Copiar Código Apps Script</span>
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -623,9 +633,10 @@
           </div>
           <div class="md:col-span-2">
             <label for="adm-webapp-url" class="block font-semibold text-zinc-300 mb-1">URL Web App de Google Apps Script (opcional para envío directo en la nube)</label>
-            <div class="flex gap-2">
-              <input id="adm-webapp-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 rounded-xl border border-zinc-700 bg-black text-white placeholder-zinc-500 px-3 py-2 text-xs" />
+            <div class="flex flex-wrap gap-2">
+              <input id="adm-webapp-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-[200px] rounded-xl border border-zinc-700 bg-black text-white placeholder-zinc-500 px-3 py-2 text-xs" />
               <button id="btn-save-drive-cfg" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white font-bold cursor-pointer">Guardar Vínculo</button>
+              <button id="btn-copy-share-link" type="button" class="px-3 py-2 rounded-xl border border-green-600 text-green-400 hover:bg-green-950 font-bold cursor-pointer" title="Copia el enlace con la API preconfigurada para enviar por WhatsApp">Copiar Enlace Móvil</button>
             </div>
           </div>
         </div>
@@ -1164,6 +1175,7 @@
         }).join('');
         updateHTSum();
         if (typeof lucide !== 'undefined') lucide.createIcons();
+      syncFromCloud(true);
       }
 
       function renderWorkersTable() {
@@ -1564,12 +1576,79 @@
 
       function buildAppsScriptCode() {
         const cfg = state.driveConfig || DEFAULT_DRIVE_CFG;
-        return `function doPost(e) {
+        return `function doGet(e) {
+  var ss = SpreadsheetApp.openById('${cfg.sheetId}');
+  var out = { ok: true, masterWorkers: [], dailyCodes: [], projects: [], areas: [], permanentTasks: [], roles: [] };
+
+  var wSheet = ss.getSheetByName('Personal_Maestro');
+  if (wSheet && wSheet.getLastRow() > 1) {
+    var wRows = wSheet.getRange(2, 1, wSheet.getLastRow() - 1, 5).getValues();
+    wRows.forEach(function(r) {
+      if (r[0] || r[1]) {
+        out.masterWorkers.push({ rut: String(r[0]), nombre: String(r[1]), cargo: String(r[2]), turno: String(r[3] || 'Turno A'), horasBase: Number(r[4] || 11) });
+      }
+    });
+  }
+
+  var cSheet = ss.getSheetByName('Claves_Diarias');
+  if (cSheet && cSheet.getLastRow() > 1) {
+    var cRows = cSheet.getRange(2, 1, cSheet.getLastRow() - 1, 3).getValues();
+    cRows.forEach(function(r) {
+      if (r[0] && r[1] && r[2]) {
+        var f = r[0] instanceof Date ? Utilities.formatDate(r[0], Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(r[0]);
+        out.dailyCodes.push({ fecha: f, responsable: String(r[1]), codigo: String(r[2]) });
+      }
+    });
+  }
+
+  var cfgSheet = ss.getSheetByName('Config_Maestras');
+  if (cfgSheet && cfgSheet.getLastRow() > 1) {
+    var cfgRows = cfgSheet.getRange(2, 1, cfgSheet.getLastRow() - 1, 4).getValues();
+    cfgRows.forEach(function(r) {
+      var tipo = String(r[0]);
+      if (tipo === 'Proyecto' && r[1]) out.projects.push(String(r[1]));
+      if (tipo === 'Area' && r[1]) out.areas.push(String(r[1]));
+      if (tipo === 'Tarea_Permanente' && r[1]) out.permanentTasks.push(String(r[1]));
+      if (tipo === 'Cuadrilla' && r[1]) out.roles.push({ rol: String(r[1]), responsable: String(r[2] || ''), limite: String(r[3] || '18:00') });
+    });
+  }
+
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
   var data = JSON.parse(e.postData.contents);
   var ss = SpreadsheetApp.openById('${cfg.sheetId}');
+
+  if (data.action === 'syncConfig') {
+    var wSheet = ss.getSheetByName('Personal_Maestro');
+    if (wSheet && Array.isArray(data.masterWorkers)) {
+      wSheet.clearContents();
+      wSheet.appendRow(['RUT', 'Nombre', 'Cargo', 'Turno', 'Horas_Base']);
+      data.masterWorkers.forEach(function(w) { wSheet.appendRow([w.rut, w.nombre, w.cargo, w.turno, w.horasBase || 11]); });
+    }
+    var cSheet = ss.getSheetByName('Claves_Diarias');
+    if (cSheet && Array.isArray(data.dailyCodes)) {
+      cSheet.clearContents();
+      cSheet.appendRow(['Fecha', 'Responsable', 'Firma_Digital']);
+      data.dailyCodes.forEach(function(dc) { cSheet.appendRow([dc.fecha, dc.responsable, dc.codigo]); });
+    }
+    var cfgSheet = ss.getSheetByName('Config_Maestras');
+    if (cfgSheet) {
+      cfgSheet.clearContents();
+      cfgSheet.appendRow(['Tipo', 'Valor_1', 'Valor_2', 'Valor_3']);
+      (data.projects || []).forEach(function(p) { cfgSheet.appendRow(['Proyecto', p, '', '']); });
+      (data.areas || []).forEach(function(a) { cfgSheet.appendRow(['Area', a, '', '']); });
+      (data.permanentTasks || []).forEach(function(t) { cfgSheet.appendRow(['Tarea_Permanente', t, '', '']); });
+      (data.roles || []).forEach(function(r) { cfgSheet.appendRow(['Cuadrilla', r.rol, r.responsable || '', r.limite || '18:00']); });
+    }
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, synced: true })).setMimeType(ContentService.MimeType.JSON);
+  }
+
   var folder = DriveApp.getFolderById('${cfg.photosFolderId}');
   var repSheet = ss.getSheetByName('Reportes_Diarios');
   var taskSheet = ss.getSheetByName('Detalle_Tareas');
+  var perSheet = ss.getSheetByName('Personal_HT');
   var photoSheet = ss.getSheetByName('Respaldos_Fotos');
 
   var totalHH = (data.trabajadores || []).reduce(function(a, w){ return a + Number(w.horas || 0); }, 0);
@@ -1579,7 +1658,8 @@
     (data.trabajadores || []).length, totalHH, data.incidentes, data.estado, data.observacionSupervisor || ''
   ]);
 
-  (data.tareas || []).forEach(function(t) {
+  var tasks = data.tareas || [];
+  tasks.forEach(function(t) {
     var codes = [];
     var links = [];
     (t.fotos || []).forEach(function(f) {
@@ -1594,8 +1674,72 @@
     taskSheet.appendRow([data.id, data.fecha, data.proyecto, data.rol, data.responsable, t.item, t.area, t.subarea, t.descripcion, t.ht || 0, codes.join(', '), links.join(', ')]);
   });
 
+  (data.trabajadores || []).forEach(function(w, idx) {
+    var hts = [];
+    for (var i = 0; i < 12; i++) {
+      hts.push(tasks[i] ? Number(tasks[i].ht || 0) : 0);
+    }
+    perSheet.appendRow([data.id, data.fecha, data.proyecto, data.rol, idx + 1, w.rut, w.nombre, w.cargo, w.turno, w.horas || 11].concat(hts));
+  });
+
   return ContentService.createTextOutput(JSON.stringify({ ok: true, id: data.id })).setMimeType(ContentService.MimeType.JSON);
 }`;
+      }
+
+      async function syncFromCloud(silent) {
+        const url = state.driveConfig && state.driveConfig.webAppUrl;
+        if (!url || !url.startsWith('https://')) {
+          if (!silent) showToast('Configura primero la URL Web App de Apps Script.', 'info');
+          return;
+        }
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (data && data.ok) {
+            if (Array.isArray(data.masterWorkers) && data.masterWorkers.length > 0) state.masterWorkers = data.masterWorkers;
+            if (Array.isArray(data.dailyCodes) && data.dailyCodes.length > 0) state.dailyCodes = data.dailyCodes;
+            if (Array.isArray(data.projects) && data.projects.length > 0) state.projects = data.projects;
+            if (Array.isArray(data.areas) && data.areas.length > 0) state.areas = data.areas;
+            if (Array.isArray(data.permanentTasks) && data.permanentTasks.length > 0) state.permanentTasks = data.permanentTasks;
+            if (Array.isArray(data.roles) && data.roles.length > 0) state.roles = data.roles;
+            saveState();
+            populateSelectors();
+            renderPermChips();
+            renderTasksTable();
+            renderAdmin();
+            showToast('Listas oficiales sincronizadas desde Google Sheets.');
+          }
+        } catch (err) {
+          if (!silent) showToast('No se pudo leer desde Google Sheets (revisa la URL o permisos).', 'error');
+        }
+      }
+
+      function pushConfigToCloud() {
+        const url = state.driveConfig && state.driveConfig.webAppUrl;
+        if (!url || !url.startsWith('https://')) {
+          showToast('Configura y guarda primero la URL Web App de Apps Script.', 'info');
+          return;
+        }
+        try {
+          fetch(url, {
+            method: 'POST',
+            mode: 'no-cors',
+            body: JSON.stringify({
+              action: 'syncConfig',
+              masterWorkers: state.masterWorkers,
+              dailyCodes: state.dailyCodes,
+              projects: state.projects,
+              areas: state.areas,
+              permanentTasks: state.permanentTasks,
+              roles: state.roles
+            })
+          })
+          .then(() => showToast('Listas enviadas a Google Sheets.'))
+          .catch(() => showToast('Error al enviar listas a la nube.', 'error'));
+        } catch (err) {
+          showToast('Error al conectar con Apps Script.', 'error');
+        }
       }
 
       function startDictation(idx) {
@@ -1624,7 +1768,15 @@
       });
 
       document.getElementById('btn-fecha-hoy').addEventListener('click', () => {
-        document.getElementById('inp-fecha').value = TODAY_STR;
+        try {
+        const params = new URLSearchParams(window.location.search);
+        const apiParam = params.get('api');
+        if (apiParam && apiParam.startsWith('https://')) {
+          state.driveConfig.webAppUrl = apiParam;
+          saveState();
+        }
+      } catch (e) {}
+      document.getElementById('inp-fecha').value = TODAY_STR;
         showToast('Fecha fijada en Hoy.');
       });
 
@@ -2399,6 +2551,17 @@
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Claves_Diarias');
         XLSX.writeFile(wb, `Claves_Firma_Digital_${TODAY_STR}.xlsx`);
         showToast('Excel de claves diarias descargado.');
+      });
+
+      document.getElementById('btn-sync-cloud-pull').addEventListener('click', () => syncFromCloud(false));
+      document.getElementById('btn-sync-cloud-push').addEventListener('click', pushConfigToCloud);
+      document.getElementById('btn-copy-share-link').addEventListener('click', () => {
+        const apiUrl = (document.getElementById('adm-webapp-url').value || '').trim();
+        const base = window.location.href.split('?')[0];
+        const shareUrl = apiUrl ? `${base}?api=${encodeURIComponent(apiUrl)}` : base;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(shareUrl).then(() => showToast('Enlace móvil copiado para WhatsApp.')).catch(() => {});
+        }
       });
 
       document.getElementById('btn-save-drive-cfg').addEventListener('click', () => {
