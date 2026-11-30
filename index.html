@@ -51,12 +51,9 @@
           <i data-lucide="user-check" class="w-3.5 h-3.5 text-green-400"></i>
           <label for="sel-perfil-activo" class="text-[11px] text-zinc-300 hidden sm:inline">Perfil:</label>
           <select id="sel-perfil-activo" class="bg-zinc-900 text-xs font-semibold text-white focus:outline-none cursor-pointer">
-            <option value="Administrador">Administrador (Acceso Total)</option>
-            <option value="Supervisor">Supervisor (Control y Alertas)</option>
-            <option value="Capataz 1 - Obra Gruesa">Capataz 1 - Obra Gruesa</option>
-            <option value="Capataz 2 - Excavación y Fundaciones">Capataz 2 - Excavación y Fund.</option>
-            <option value="Capataz 3 - Terminaciones">Capataz 3 - Terminaciones</option>
-            <option value="Capataz 4 - Tentativo">Capataz 4 - Tentativo</option>
+            <option value="Capataz">Capataz</option>
+            <option value="Supervisor">Supervisor</option>
+            <option value="Administrador">Administrador (PIN)</option>
           </select>
         </div>
 
@@ -425,6 +422,17 @@
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div class="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 sm:p-5 space-y-4">
           <h2 class="text-base font-bold text-white">Configuración de Capataces</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-700">
+            <div>
+              <span class="text-xs font-bold text-white block">PIN de Acceso Administrador</span>
+              <span class="text-[11px] text-zinc-400">Protege esta pestaña contra cambios accidentales (PIN inicial: 2026).</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="inp-admin-pin-cfg" type="password" maxlength="10" placeholder="PIN" class="w-24 rounded-lg border border-zinc-700 bg-black text-green-400 font-mono text-xs px-2.5 py-1.5 text-center" />
+              <button id="btn-save-admin-pin" type="button" class="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Guardar PIN</button>
+            </div>
+          </div>
+
           <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-950 border border-zinc-700 cursor-pointer">
             <div>
               <span class="text-xs font-bold text-white block">Habilitar 4° Capataz (Tentativo)</span>
@@ -745,6 +753,26 @@
     </div>
   </div>
 
+  <!-- Modal: PIN Administrador -->
+  <div id="modal-admin-pin" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-zinc-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-zinc-700 space-y-4">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-full bg-green-950 border border-green-700 text-green-400 flex items-center justify-center shrink-0">
+          <i data-lucide="lock" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-white">Acceso Administrador</h3>
+          <p class="text-[11px] text-zinc-400">Ingresa el PIN para habilitar Administración.</p>
+        </div>
+      </div>
+      <input id="inp-admin-pin-login" type="password" maxlength="10" placeholder="Ingresa PIN (ej: 2026)" class="w-full rounded-xl border border-zinc-700 bg-black text-green-400 font-mono text-sm px-3 py-2.5 text-center focus:outline-none focus:ring-2 focus:ring-green-500" />
+      <div class="flex justify-end gap-2">
+        <button id="btn-pin-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer">Cancelar</button>
+        <button id="btn-pin-ok" type="button" class="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-bold cursor-pointer">Ingresar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Confirmación in-page -->
   <div id="modal-confirm" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-zinc-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-zinc-700 space-y-4">
@@ -773,10 +801,11 @@
         rootFolderId: '1mlAwCqdVRQBdcdkWcooWvY7vUcATgOlR',
         photosFolderId: '1n9jBkc5iWDdpA79XLNYv5sVgydOb7ZFg',
         sheetId: '1neol2XWxvGJLndQwtMm7QDKTRSFuNMsgNQA_leQjcfQ',
-        webAppUrl: ''
+        webAppUrl: 'https://script.google.com/macros/s/AKfycby9jCeB5_PC3Royd2pvbIpvttAjlIru2HyVd2erJvFxkbcnDtwCQyXSqr-f86oEG0ewhg/exec'
       };
 
       const DEFAULT_STATE = {
+        adminPin: '2026',
         enableFourthCapataz: true,
         driveConfig: { ...DEFAULT_DRIVE_CFG },
         projects: ['Proyecto Spence', 'Obras Civiles Planta Concentradora', 'Edificio Administrativo'],
@@ -844,7 +873,8 @@
       };
 
       let state = loadState();
-      let activeProfile = 'Administrador';
+      let activeProfile = 'Capataz';
+      let adminUnlocked = false;
       let formTasks = [{ item: 1, area: 'Sector Norte', subarea: '', descripcion: '' }];
       let formWorkers = [];
       let formPermTasks = [];
@@ -902,6 +932,9 @@
               }
               if (!Array.isArray(parsed.dailyCodes)) {
                 parsed.dailyCodes = [];
+              }
+              if (!parsed.adminPin) {
+                parsed.adminPin = '2026';
               }
               return parsed;
             }
@@ -1020,10 +1053,10 @@
             switchTab('tab-panel');
           }
         } else {
-          desc.textContent = 'Perfil Capataz: registro de reporte diario con tabla de tareas, dictado opcional, personal autocompletado (11h) y firma.';
+          desc.textContent = 'Perfil Capataz: selecciona tu cuadrilla en el formulario, registra tareas, personal (11h) y firma con tu código diario.';
           adminTab.classList.add('hidden');
           supNotice.classList.add('hidden');
-          document.getElementById('inp-rol').value = activeProfile;
+          btnTurnoLbl.textContent = 'Generar Reporte Parcial de Turno';
           syncRoleSelection();
           if (!document.getElementById('tab-admin').classList.contains('hidden')) {
             switchTab('tab-nuevo');
@@ -1055,16 +1088,7 @@
           sortedWorkers.map(w => `<option value="${escapeHtml(w.rut || w.nombre)}">${escapeHtml(w.nombre)} — ${escapeHtml(w.cargo || 'Sin cargo')}</option>`).join('');
 
         const selPerfil = document.getElementById('sel-perfil-activo');
-        const prevPerfil = activeProfile;
-        selPerfil.innerHTML = '<option value="Administrador">Administrador (Acceso Total)</option>' +
-          '<option value="Supervisor">Supervisor (Control y Alertas)</option>' +
-          roles.map(r => `<option value="${escapeHtml(r.rol)}">${escapeHtml(r.rol)}</option>`).join('');
-        if (Array.from(selPerfil.options).some(o => o.value === prevPerfil)) {
-          selPerfil.value = prevPerfil;
-        } else {
-          activeProfile = 'Administrador';
-          selPerfil.value = 'Administrador';
-        }
+        selPerfil.value = activeProfile;
         syncRoleSelection();
       }
 
@@ -1365,6 +1389,7 @@
       }
 
       function renderAdmin() {
+        document.getElementById('inp-admin-pin-cfg').value = state.adminPin || '2026';
         document.getElementById('chk-cuarto-capataz').checked = !!state.enableFourthCapataz;
 
         const roles = getActiveRoles();
@@ -1763,8 +1788,55 @@ function doPost(e) {
 
       document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       document.getElementById('sel-perfil-activo').addEventListener('change', (e) => {
-        activeProfile = e.target.value;
+        const nextVal = e.target.value;
+        if (nextVal === 'Administrador' && !adminUnlocked) {
+          e.target.value = activeProfile;
+          document.getElementById('inp-admin-pin-login').value = '';
+          document.getElementById('modal-admin-pin').classList.remove('hidden');
+          document.getElementById('inp-admin-pin-login').focus();
+          return;
+        }
+        activeProfile = nextVal;
         applyProfileUI();
+      });
+
+      document.getElementById('btn-pin-cancel').addEventListener('click', () => {
+        document.getElementById('modal-admin-pin').classList.add('hidden');
+        document.getElementById('sel-perfil-activo').value = activeProfile;
+      });
+
+      function attemptAdminUnlock() {
+        const entered = (document.getElementById('inp-admin-pin-login').value || '').trim();
+        const expected = state.adminPin || '2026';
+        if (entered === expected) {
+          adminUnlocked = true;
+          activeProfile = 'Administrador';
+          document.getElementById('sel-perfil-activo').value = 'Administrador';
+          document.getElementById('modal-admin-pin').classList.add('hidden');
+          applyProfileUI();
+          showToast('Modo Administrador desbloqueado.');
+        } else {
+          showToast('PIN incorrecto.', 'error');
+        }
+      }
+
+      document.getElementById('btn-pin-ok').addEventListener('click', attemptAdminUnlock);
+      document.getElementById('inp-admin-pin-login').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          attemptAdminUnlock();
+        }
+      });
+
+      document.getElementById('btn-save-admin-pin').addEventListener('click', () => {
+        const val = (document.getElementById('inp-admin-pin-cfg').value || '').trim();
+        if (val.length < 4) {
+          showToast('El PIN debe tener al menos 4 caracteres.', 'error');
+          return;
+        }
+        state.adminPin = val;
+        saveState();
+        showToast('PIN de Administrador actualizado.');
       });
 
       document.getElementById('btn-fecha-hoy').addEventListener('click', () => {
